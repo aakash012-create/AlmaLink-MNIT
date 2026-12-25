@@ -1,0 +1,241 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import {
+  Bell, Briefcase, Calendar, Compass, GraduationCap, Home, LayoutGrid,
+  LogOut, MessageSquare, Moon, Palette, Search, Settings, ShieldCheck, Sun, User, Users,
+} from "lucide-react";
+import { useAuth } from "@/components/AuthContext";
+import type { CampusEvent, MemberProfile, OpportunityItem, ThemeMode } from "@/lib/types";
+import { apiRequest, unwrapList } from "@/services/api";
+
+const NAV_ITEMS = [
+  { href: "/feed", label: "Home Feed", icon: Home },
+  { href: "/network", label: "Network & Hostels", icon: Users },
+  { href: "/mentorship", label: "Mentorship", icon: GraduationCap },
+  { href: "/alumni", label: "Alumni", icon: Compass },
+  { href: "/opportunities", label: "Opportunities", icon: Briefcase },
+  { href: "/messages", label: "Messages", icon: MessageSquare },
+  { href: "/events", label: "Events (OAT)", icon: Calendar },
+  { href: "/groups", label: "Campus Modules", icon: LayoutGrid },
+  { href: "/profile", label: "Profile", icon: User },
+  { href: "/settings", label: "Privacy & Settings", icon: Settings },
+  { href: "/admin-panel", label: "Trust & Admin", icon: ShieldCheck },
+];
+
+const MOBILE_NAV = [
+  { href: "/feed", label: "Home", icon: Home },
+  { href: "/network", label: "Network", icon: Users },
+  { href: "/messages", label: "Messages", icon: MessageSquare },
+  { href: "/groups", label: "Explore", icon: LayoutGrid },
+  { href: "/profile", label: "Profile", icon: User },
+];
+
+export function AppShell({ children, requireAuth = true }: { children: React.ReactNode; requireAuth?: boolean }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { user, profile, loading, signOut } = useAuth();
+  const [theme, setTheme] = useState<ThemeMode>("rajasthan");
+  const [query, setQuery] = useState("");
+  const [suggested, setSuggested] = useState<MemberProfile[]>([]);
+  const [events, setEvents] = useState<CampusEvent[]>([]);
+  const [opps, setOpps] = useState<OpportunityItem[]>([]);
+
+  useEffect(() => {
+    const saved = (localStorage.getItem("almalink_theme") as ThemeMode | null) || "rajasthan";
+    setTheme(saved);
+    document.documentElement.setAttribute("data-theme", saved === "rajasthan" ? "" : saved);
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setSuggested([]);
+      setEvents([]);
+      setOpps([]);
+      return;
+    }
+    let alive = true;
+    Promise.allSettled([
+      apiRequest<MemberProfile[] | { results: MemberProfile[] }>("/users/"),
+      apiRequest<CampusEvent[] | { results: CampusEvent[] }>("/events/"),
+      apiRequest<OpportunityItem[] | { results: OpportunityItem[] }>("/opportunities/"),
+    ]).then(([uRes, eRes, oRes]) => {
+      if (!alive) return;
+      if (uRes.status === "fulfilled") setSuggested(unwrapList(uRes.value).filter((m) => m.user_id !== user.id).slice(0, 3));
+      if (eRes.status === "fulfilled") setEvents(unwrapList(eRes.value).slice(0, 2));
+      if (oRes.status === "fulfilled") setOpps(unwrapList(oRes.value).slice(0, 2));
+    });
+    return () => { alive = false; };
+  }, [user]);
+
+  function cycleTheme() {
+    const next: ThemeMode = theme === "rajasthan" ? "dark" : theme === "dark" ? "blueprint" : "rajasthan";
+    setTheme(next);
+    localStorage.setItem("almalink_theme", next);
+    document.documentElement.setAttribute("data-theme", next === "rajasthan" ? "" : next);
+  }
+
+  function onSearch(e: React.FormEvent) {
+    e.preventDefault();
+    if (query.trim()) router.push(`/network?q=${encodeURIComponent(query.trim())}`);
+  }
+
+  async function handleSignOut() {
+    await signOut();
+    router.push("/login");
+  }
+
+  return (
+    <>
+      <header className="topbar">
+        <Link href="/" className="brand-link">
+          <span className="brand-icon">A</span>
+          <span>AlmaLink MNIT</span>
+        </Link>
+
+        <form onSubmit={onSearch} className="search-box" role="search">
+          <Search size={16} color="var(--muted)" />
+          <input
+            aria-label="Global search"
+            placeholder="Search seniors, alumni, skills, opportunities..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </form>
+
+        <div className="topbar-actions">
+          <button type="button" onClick={cycleTheme} className="icon-btn" title="Switch theme">
+            {theme === "dark" ? <Moon size={15} /> : theme === "blueprint" ? <Palette size={15} /> : <Sun size={15} />}
+            <span>{theme === "rajasthan" ? "Rajasthan" : theme === "dark" ? "Indigo" : "Blueprint"}</span>
+          </button>
+          <Link href="/notifications" className="icon-btn" aria-label="Notifications">
+            <Bell size={15} />
+          </Link>
+          {user ? (
+            <>
+              <Link href="/profile" className="icon-btn">
+                <User size={14} />
+                <span>{profile?.display_name?.split(" ")[0] || user.email.split("@")[0]}</span>
+              </Link>
+              <button type="button" onClick={handleSignOut} className="icon-btn" aria-label="Sign out" title="Sign out">
+                <LogOut size={15} />
+              </button>
+            </>
+          ) : (
+            <Link href="/login" className="btn btn-primary btn-sm">Sign In</Link>
+          )}
+        </div>
+      </header>
+
+      <div className="shell-grid">
+        <aside className="sidebar" aria-label="Primary navigation">
+          {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+            const active = pathname === href;
+            return (
+              <Link key={href} href={href} className={`nav-item${active ? " active" : ""}`}>
+                <Icon size={17} />
+                <span>{label}</span>
+              </Link>
+            );
+          })}
+          <div className="sidebar-art">
+            <img src="/assets/01-mobile-app/14-footer-original-skyline-390x170.svg" alt="Original Rajasthan heritage skyline" />
+            <div className="sidebar-note">
+              <strong>AlmaLink MNIT</strong><br />
+              Independent student-built concept · Not an official MNIT site.
+            </div>
+          </div>
+        </aside>
+
+        <main className="main-col">
+          {requireAuth && !loading && !user ? (
+            <div className="card" style={{ textAlign: "center", padding: "44px 24px" }}>
+              <span className="pill">Authentication Required</span>
+              <h2 style={{ margin: "12px 0 6px" }}>Sign in to AlmaLink MNIT</h2>
+              <p className="muted" style={{ maxWidth: 440, margin: "0 auto 18px" }}>
+                This app connects directly to the live Django API. Create an account or sign in to access campus feeds, directories, mentorship, messaging, and modules.
+              </p>
+              <div className="row" style={{ justifyContent: "center" }}>
+                <Link href="/login" className="btn btn-primary">Sign In</Link>
+                <Link href="/register" className="btn">Create Account</Link>
+              </div>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
+
+        <aside className="right-rail" aria-label="Suggestions and highlights">
+          <div className="card">
+            <div className="row-between" style={{ marginBottom: 8 }}>
+              <strong style={{ fontSize: 13.5 }}>Community Members</strong>
+              <Link href="/network" className="muted">See all</Link>
+            </div>
+            {!user ? (
+              <div className="muted">Sign in to discover members.</div>
+            ) : suggested.length === 0 ? (
+              <div className="muted">No other members yet.</div>
+            ) : (
+              suggested.map((m) => (
+                <div key={m.id} className="row" style={{ marginBottom: 10 }}>
+                  <div className="avatar">{(m.display_name || "M").split(" ").map((s) => s[0]).join("").slice(0, 2)}</div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {m.display_name}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>{m.department || m.academic_status}</div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="card">
+            <div className="row-between" style={{ marginBottom: 8 }}>
+              <strong style={{ fontSize: 13.5 }}>Upcoming Events</strong>
+              <Link href="/events" className="muted">OAT</Link>
+            </div>
+            {events.length === 0 ? (
+              <div className="muted">No upcoming events posted yet.</div>
+            ) : (
+              events.map((ev) => (
+                <div key={ev.id} style={{ marginBottom: 10 }}>
+                  <div style={{ fontWeight: 700, fontSize: 12.5 }}>{ev.title}</div>
+                  <div className="muted" style={{ fontSize: 11.5 }}>{ev.venue}</div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="card">
+            <div className="row-between" style={{ marginBottom: 8 }}>
+              <strong style={{ fontSize: 13.5 }}>Open Opportunities</strong>
+              <Link href="/opportunities" className="muted">Browse</Link>
+            </div>
+            {opps.length === 0 ? (
+              <div className="muted">No opportunities posted yet.</div>
+            ) : (
+              opps.map((op) => (
+                <div key={op.id} style={{ marginBottom: 10 }}>
+                  <div style={{ fontWeight: 700, fontSize: 12.5 }}>{op.title}</div>
+                  <div className="muted" style={{ fontSize: 11.5 }}>{op.organization}</div>
+                </div>
+              ))
+            )}
+          </div>
+        </aside>
+      </div>
+
+      <nav className="bottom-nav" aria-label="Mobile navigation">
+        {MOBILE_NAV.map(({ href, label, icon: Icon }) => (
+          <Link key={href} href={href} className={pathname === href ? "active" : ""}>
+            <Icon size={18} />
+            <span>{label}</span>
+          </Link>
+        ))}
+      </nav>
+    </>
+  );
+}

@@ -1,0 +1,131 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, MapPin } from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthContext";
+import type { AlumniItem } from "@/lib/types";
+import { apiRequest, unwrapList } from "@/services/api";
+
+export default function AlumniPage() {
+  const { user } = useAuth();
+  const [alumni, setAlumni] = useState<AlumniItem[]>([]);
+  const [q, setQ] = useState("");
+  const [company, setCompany] = useState("");
+  const [role, setRole] = useState("");
+  const [location, setLocation] = useState("");
+  const [story, setStory] = useState("");
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    try {
+      const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+      const [listRes, own] = await Promise.all([
+        apiRequest<AlumniItem[] | { results: AlumniItem[] }>(`/alumni/${qs}`),
+        apiRequest<AlumniItem>("/alumni/me/"),
+      ]);
+      setAlumni(unwrapList(listRes));
+      setCompany(own.current_company || "");
+      setRole(own.current_role || "");
+      setLocation(own.location || "");
+      setStory(own.career_story || "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load alumni directory.");
+    }
+  }, [user, q]);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function saveCareer(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest("/alumni/me/", {
+        method: "PATCH",
+        body: JSON.stringify({ current_company: company, current_role: role, location, career_story: story }),
+      });
+      setMsg("Alumni career profile updated.");
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed.");
+    }
+  }
+
+  async function requestTransition() {
+    try {
+      await apiRequest("/verification/", {
+        method: "POST",
+        body: JSON.stringify({ verification_type: "student_to_alumni", note: "Requesting graduation transition while keeping account history." }),
+      });
+      setMsg("Student-to-Alumni transition request submitted for review.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not submit transition request.");
+    }
+  }
+
+  return (
+    <AppShell>
+      <div className="hero-banner dark-art" style={{ minHeight: 176 }}>
+        <img className="bg-art" src="/assets/03-web-modules/07-profile-cover-original-1200x280.svg" alt="Original heritage dusk skyline" />
+        <div className="overlay-content">
+          <span className="pill" style={{ background: "rgba(217,167,96,0.25)", color: "#F1D39A" }}>Alumni Continuity</span>
+          <h2>Verified Alumni Network</h2>
+          <p>Graduating students transition seamlessly to Verified Alumni while keeping every connection, post, and mentorship record.</p>
+        </div>
+      </div>
+
+      <form onSubmit={saveCareer} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="row-between">
+          <strong>Your Career Profile</strong>
+          {user?.role !== "alumni" && (
+            <button type="button" className="btn btn-sm" onClick={requestTransition}>Graduated? Request Alumni Status</button>
+          )}
+        </div>
+        <div className="grid-3">
+          <input className="input" placeholder="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
+          <input className="input" placeholder="Role / Title" value={role} onChange={(e) => setRole(e.target.value)} />
+          <input className="input" placeholder="City / Location" value={location} onChange={(e) => setLocation(e.target.value)} />
+        </div>
+        <textarea className="textarea" rows={2} placeholder="Share a brief career journey or advice for juniors..." value={story} onChange={(e) => setStory(e.target.value)} />
+        <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: "flex-start" }}>Save Career Profile</button>
+      </form>
+
+      {msg && <div className="pill verified" style={{ alignSelf: "flex-start" }}>{msg}</div>}
+      {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
+
+      <div className="card">
+        <input className="input" placeholder="Search alumni by name, company, role, or city..." value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+
+      {alumni.length === 0 ? (
+        <div className="card muted" style={{ textAlign: "center", padding: 30 }}>No alumni profiles match yet.</div>
+      ) : (
+        <div className="grid-2">
+          {alumni.map((a) => (
+            <div key={a.id} className="card">
+              <div className="row-between" style={{ marginBottom: 6 }}>
+                <div>
+                  <strong style={{ fontSize: 16 }}>{a.display_name}</strong>
+                  <div className="muted">{a.department || "MNIT Jaipur"}{a.graduation_year ? ` · Batch of ${a.graduation_year}` : ""}</div>
+                </div>
+                {a.verification_status === "verified_alumni" && (
+                  <span className="pill verified"><CheckCircle2 size={11} /> Verified Alumni</span>
+                )}
+              </div>
+              <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 4 }}>
+                {a.current_role || "Alumnus/Alumna"}{a.current_company ? ` @ ${a.current_company}` : ""}
+              </div>
+              {a.location && <div className="row muted" style={{ gap: 5, marginBottom: 8 }}><MapPin size={13} /> {a.location}</div>}
+              {a.career_story && <p className="muted" style={{ margin: "0 0 10px" }}>{a.career_story}</p>}
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                {a.open_to_mentor && <span className="pill">Open to Mentor</span>}
+                {a.open_to_refer && <span className="pill verified">Open to Refer</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </AppShell>
+  );
+}

@@ -1,0 +1,156 @@
+export type VerificationStatus = "verified_student" | "verified_alumni" | "pending" | "unverified";
+export type UserRole = "student" | "postgraduate" | "alumni" | "mentor" | "moderator" | "admin";
+export type ThemeMode = "rajasthan" | "blueprint" | "dark";
+
+export interface MemberProfile {
+  id: string;
+  user_id: string;
+  display_name: string;
+  headline: string;
+  department: string;
+  degree: string;
+  admission_year: number | null;
+  graduation_year: number | null;
+  academic_status: string;
+  hostel: string;
+  bio: string;
+  skills: string[];
+  interests: string[];
+  profile_visibility: "public" | "connections" | "private";
+  role: UserRole;
+  verification_status: VerificationStatus;
+  email: string | null;
+}
+
+export interface FeedPost {
+  id: string;
+  author_id: string;
+  author_name: string;
+  author_department: string;
+  author_verification: VerificationStatus;
+  post_type: "update" | "question" | "opportunity" | "story" | "project";
+  title: string;
+  body: string;
+  link_url?: string;
+  tags: string[];
+  likes_count: number;
+  comments_count: number;
+  is_liked: boolean;
+  is_bookmarked: boolean;
+  created_at: string;
+}
+
+export interface MentorItem {
+  id: string;
+  user_id: string;
+  display_name: string;
+  department: string;
+  headline: string;
+  verification_status: VerificationStatus;
+  is_available: boolean;
+  topics: string[];
+  availability_note: string;
+}
+
+export interface AlumniItem {
+  id: string;
+  user_id: string;
+  display_name: string;
+  department: string;
+  graduation_year: number | null;
+  verification_status: VerificationStatus;
+  current_company: string;
+  current_role: string;
+  location: string;
+  career_story: string;
+  open_to_mentor: boolean;
+  open_to_refer: boolean;
+}
+
+export interface OpportunityItem {
+  id: string;
+  creator_name: string;
+  title: string;
+  organization: string;
+  category: "internship" | "job" | "hackathon" | "research" | "referral";
+  location: string;
+  description: string;
+  source_url: string;
+  deadline: string | null;
+  is_saved: boolean;
+  has_applied: boolean;
+}
+
+export interface ConversationItem {
+  id: string;
+  is_request: boolean;
+  members: { user_id: string; display_name: string; accepted: boolean }[];
+  last_message: { sender_name: string; body: string; created_at: string } | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender_id: string;
+  sender_name: string;
+  body: string;
+  created_at: string;
+}
+
+export interface CampusEvent {
+  id: string;
+  organizer_name: string;
+  title: string;
+  description: string;
+  venue: string;
+  starts_at: string;
+  registrations_count: number;
+  is_registered: boolean;
+}
+
+export interface ProjectItem {
+  id: string;
+  owner_name: string;
+  title: string;
+  summary: string;
+  required_skills: string[];
+  status: string;
+}
+
+export interface MarketplaceItem {
+  id: string;
+  seller_name: string;
+  title: string;
+  category: string;
+  price_inr: number;
+  condition: string;
+  description: string;
+}
+
+export interface LostFoundItem {
+  id: string;
+  reporter_name: string;
+  item_type: "lost" | "found";
+  title: string;
+  location_description: string;
+  description: string;
+  status: "open" | "recovered";
+}
+
+export interface KnowledgeItem {
+  id: string;
+  author_name: string;
+  kind: "qa" | "resource" | "interview";
+  subject: string;
+  title: string;
+  body: string;
+  upvotes: number;
+}
+
+export interface MemoryItem {
+  id: string;
+  author_name: string;
+  batch_year: number;
+  campus_spot: string;
+  title: string;
+  story: string;
+}

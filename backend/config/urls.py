@@ -1,0 +1,136 @@
+"""Versioned API URL routing under /api/v1/ + OpenAPI docs + health check (Blueprint Page 9)."""
+from django.contrib import admin
+from django.http import JsonResponse
+from django.urls import path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+
+from apps.accounts.views import (
+    LoginView, LogoutView, MeView, PasswordResetConfirmView,
+    PasswordResetRequestView, RefreshView, RegisterView, VerifyEmailView,
+)
+from apps.alumni.views import AlumniDirectoryView, OwnAlumniProfileView
+from apps.comments.views import CommentDeleteView, PostCommentListCreateView
+from apps.connections.views import (
+    BlockListCreateView, ConnectionListCreateView, ConnectionRespondView,
+    FollowToggleView, UnblockView,
+)
+from apps.events.views import EventListCreateView, EventRegisterView
+from apps.feed.views import (
+    PostBookmarkToggleView, PostDetailView, PostLikeToggleView, PostListCreateView,
+)
+from apps.knowledge.views import KnowledgeListCreateView, KnowledgeUpvoteView
+from apps.lost_found.views import LostFoundDetailView, LostFoundListCreateView
+from apps.marketplace.views import ListingDetailView, ListingListCreateView
+from apps.memories.views import BatchMemoryListCreateView
+from apps.mentorship.views import (
+    MentorListView, MentorOptInView, MentorshipRequestListCreateView, MentorshipRespondView,
+)
+from apps.messaging.views import ConversationAcceptView, ConversationListCreateView, ConversationMessagesView
+from apps.moderation.views import (
+    AuditLogListView, ReportActionView, ReportCreateView, ReportQueueView,
+)
+from apps.notifications.views import (
+    NotificationListView, NotificationReadView, RegisterDeviceTokenView,
+)
+from apps.opportunities.views import (
+    OpportunityApplyView, OpportunityBookmarkToggleView,
+    OpportunityDetailView, OpportunityListCreateView,
+)
+from apps.profiles.views import OwnProfileView, PublicProfileDetailView, UserDirectoryView
+from apps.projects.views import ProjectApplyView, ProjectListCreateView
+from apps.verification.views import (
+    ReviewVerificationView, SubmitVerificationView, VerificationQueueView,
+)
+
+
+def healthz(_request):
+    return JsonResponse({"status": "ok", "service": "AlmaLink MNIT API", "version": "1.0.0"})
+
+
+urlpatterns = [
+    path("healthz", healthz, name="healthz"),
+    path("admin/", admin.site.urls),
+    # OpenAPI / Swagger documentation (Blueprint Page 9)
+    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+
+    # Auth & Entry
+    path("api/v1/auth/register/", RegisterView.as_view()),
+    path("api/v1/auth/login/", LoginView.as_view()),
+    path("api/v1/auth/refresh/", RefreshView.as_view()),
+    path("api/v1/auth/logout/", LogoutView.as_view()),
+    path("api/v1/auth/verify-email/", VerifyEmailView.as_view()),
+    path("api/v1/auth/password-reset/", PasswordResetRequestView.as_view()),
+    path("api/v1/auth/password-reset/confirm/", PasswordResetConfirmView.as_view()),
+    path("api/v1/auth/me/", MeView.as_view()),
+
+    # Profiles & Directory
+    path("api/v1/profile/me/", OwnProfileView.as_view()),
+    path("api/v1/users/", UserDirectoryView.as_view()),
+    path("api/v1/users/<uuid:user_id>/", PublicProfileDetailView.as_view()),
+
+    # Verification
+    path("api/v1/verification/", SubmitVerificationView.as_view()),
+    path("api/v1/admin/verifications/", VerificationQueueView.as_view()),
+    path("api/v1/admin/verifications/<uuid:pk>/review/", ReviewVerificationView.as_view()),
+
+    # Connections, Follows & Blocks
+    path("api/v1/connections/", ConnectionListCreateView.as_view()),
+    path("api/v1/connections/<uuid:pk>/respond/", ConnectionRespondView.as_view()),
+    path("api/v1/follows/<uuid:user_id>/", FollowToggleView.as_view()),
+    path("api/v1/blocks/", BlockListCreateView.as_view()),
+    path("api/v1/blocks/<uuid:user_id>/", UnblockView.as_view()),
+
+    # Feed & Comments
+    path("api/v1/posts/", PostListCreateView.as_view()),
+    path("api/v1/posts/<uuid:pk>/", PostDetailView.as_view()),
+    path("api/v1/posts/<uuid:pk>/like/", PostLikeToggleView.as_view()),
+    path("api/v1/posts/<uuid:pk>/bookmark/", PostBookmarkToggleView.as_view()),
+    path("api/v1/posts/<uuid:post_id>/comments/", PostCommentListCreateView.as_view()),
+    path("api/v1/comments/<uuid:pk>/", CommentDeleteView.as_view()),
+
+    # Mentorship
+    path("api/v1/mentors/", MentorListView.as_view()),
+    path("api/v1/mentorship/profile/", MentorOptInView.as_view()),
+    path("api/v1/mentorship/requests/", MentorshipRequestListCreateView.as_view()),
+    path("api/v1/mentorship/requests/<uuid:pk>/respond/", MentorshipRespondView.as_view()),
+
+    # Alumni
+    path("api/v1/alumni/", AlumniDirectoryView.as_view()),
+    path("api/v1/alumni/me/", OwnAlumniProfileView.as_view()),
+
+    # Opportunities
+    path("api/v1/opportunities/", OpportunityListCreateView.as_view()),
+    path("api/v1/opportunities/<uuid:pk>/", OpportunityDetailView.as_view()),
+    path("api/v1/opportunities/<uuid:pk>/bookmark/", OpportunityBookmarkToggleView.as_view()),
+    path("api/v1/opportunities/<uuid:pk>/apply/", OpportunityApplyView.as_view()),
+
+    # Messaging
+    path("api/v1/conversations/", ConversationListCreateView.as_view()),
+    path("api/v1/conversations/<uuid:conversation_id>/messages/", ConversationMessagesView.as_view()),
+    path("api/v1/conversations/<uuid:conversation_id>/accept/", ConversationAcceptView.as_view()),
+
+    # Notifications & FCM Device Tokens
+    path("api/v1/notifications/", NotificationListView.as_view()),
+    path("api/v1/notifications/<uuid:pk>/read/", NotificationReadView.as_view()),
+    path("api/v1/notifications/device-token/", RegisterDeviceTokenView.as_view()),
+
+    # Phase 2 & Later Modules
+    path("api/v1/events/", EventListCreateView.as_view()),
+    path("api/v1/events/<uuid:pk>/register/", EventRegisterView.as_view()),
+    path("api/v1/projects/", ProjectListCreateView.as_view()),
+    path("api/v1/projects/<uuid:pk>/apply/", ProjectApplyView.as_view()),
+    path("api/v1/marketplace/", ListingListCreateView.as_view()),
+    path("api/v1/marketplace/<uuid:pk>/", ListingDetailView.as_view()),
+    path("api/v1/lost-found/", LostFoundListCreateView.as_view()),
+    path("api/v1/lost-found/<uuid:pk>/", LostFoundDetailView.as_view()),
+    path("api/v1/knowledge/", KnowledgeListCreateView.as_view()),
+    path("api/v1/knowledge/<uuid:pk>/upvote/", KnowledgeUpvoteView.as_view()),
+    path("api/v1/memories/", BatchMemoryListCreateView.as_view()),
+
+    # Trust, Reports, Moderation & Audit Logs
+    path("api/v1/reports/", ReportCreateView.as_view()),
+    path("api/v1/admin/reports/", ReportQueueView.as_view()),
+    path("api/v1/admin/reports/<uuid:pk>/action/", ReportActionView.as_view()),
+    path("api/v1/admin/audit-logs/", AuditLogListView.as_view()),
+]

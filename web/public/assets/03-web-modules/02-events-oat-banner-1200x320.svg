@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" fill="none"><rect width="1200" height="320" fill="#FAF3EA"/><rect x="20" y="20" width="1160" height="280" rx="16" stroke="#E5D6C6" stroke-width="1" fill="#FFFDF9"/><g opacity="0.44"><g id="MNIT_OAT" stroke="#B85C43" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round">
+<path d="M 870.44,256 A 61.56,32.01 0 0 1 993.56,256" fill="none" opacity="0.85"/>
+<path d="M 841.28,256 A 90.72,47.17 0 0 1 1022.72,256" fill="none" opacity="0.72"/>
+<path d="M 808.88,256 A 123.12,64.02 0 0 1 1055.12,256" fill="none" opacity="0.6"/>
+<path d="M 776.48,256 A 155.52,80.87 0 0 1 1087.52,256" fill="none" opacity="0.48"/>
+<path d="M 740.84,256 A 191.16,99.4 0 0 1 1123.16,256" fill="none" opacity="0.36"/>
+<path d="M 880.16,256 L 880.16,219.84 Q 897.83,207.39 899.88,185.87 Q 913.3,178.51 916.44,163.53 Q 926.05,163.12 932,155.56 Q 937.95,163.12 947.56,163.53 Q 950.7,178.51 964.12,185.87 Q 966.17,207.39 983.84,219.84 L 983.84,256" fill="#EBD6C2"/>
+<path d="M 893.12,256 L 893.12,228.01 Q 912,214.78 914.25,191.83 Q 926.25,189.12 932,178.24 Q 937.75,189.12 949.75,191.83 Q 952,214.78 970.88,228.01 L 970.88,256" fill="none" opacity="0.72"/>
+<path d="M 876.92,168.52 Q 807.26,191.2 737.6,158.8" fill="none" stroke-width="0.62" opacity="0.75"/>
+<circle cx="837.91" cy="185" r="5.18" fill="#EBD6C2"/>
+<circle cx="798.9" cy="184.75" r="5.18" fill="#EBD6C2"/>
+<circle cx="762.68" cy="176.78" r="5.18" fill="#EBD6C2"/>
+<path d="M 987.08,168.52 Q 1056.74,191.2 1126.4,158.8" fill="none" stroke-width="0.62" opacity="0.75"/>
+<circle cx="1026.09" cy="185" r="5.18" fill="#EBD6C2"/>
+<circle cx="1065.1" cy="184.75" r="5.18" fill="#EBD6C2"/>
+<circle cx="1101.32" cy="176.78" r="5.18" fill="#EBD6C2"/>
+<line x1="718.16" y1="256" x2="1145.84" y2="256"/></g></g><text data-role="attr-main" x="932" y="278" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="9.5" font-weight="600" letter-spacing="2" fill="#6E4A36" opacity="0.76">OPEN AIR THEATRE (OAT)</text><text data-role="attr-sub" x="932" y="291" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="7.5" letter-spacing="1.2" fill="#6E4A36" opacity="0.58">EVENTS • LISTINGS • REGISTRATIONS</text></svg>

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" fill="none"><rect width="1200" height="280" fill="#FAF3EA"/><g id="Skill_Graph_Nodes" opacity="0.42">
+<line x1="680" y1="88" x2="755" y2="153" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<line x1="755" y1="153" x2="825" y2="76" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<line x1="825" y1="76" x2="900" y2="140" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<line x1="900" y1="140" x2="975" y2="84" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<line x1="975" y1="84" x2="1045" y2="158" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<line x1="1045" y1="158" x2="1110" y2="103" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<line x1="680" y1="88" x2="825" y2="76" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<line x1="825" y1="76" x2="975" y2="84" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<line x1="755" y1="153" x2="900" y2="140" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<line x1="900" y1="140" x2="1045" y2="158" stroke="#B85C43" stroke-width="0.85" stroke-dasharray="3 3"/>
+<circle cx="680" cy="88" r="10" fill="#FFFFFF" stroke="#B88B4A" stroke-width="1.2"/>
+<circle cx="680" cy="88" r="2.6" fill="#B88B4A"/>
+<circle cx="755" cy="153" r="7" fill="#FFFFFF" stroke="#B88B4A" stroke-width="1.2"/>
+<circle cx="755" cy="153" r="2.6" fill="#B88B4A"/>
+<circle cx="825" cy="76" r="10" fill="#FFFFFF" stroke="#B88B4A" stroke-width="1.2"/>
+<circle cx="825" cy="76" r="2.6" fill="#B88B4A"/>
+<circle cx="900" cy="140" r="7" fill="#FFFFFF" stroke="#B88B4A" stroke-width="1.2"/>
+<circle cx="900" cy="140" r="2.6" fill="#B88B4A"/>
+<circle cx="975" cy="84" r="10" fill="#FFFFFF" stroke="#B88B4A" stroke-width="1.2"/>
+<circle cx="975" cy="84" r="2.6" fill="#B88B4A"/>
+<circle cx="1045" cy="158" r="7" fill="#FFFFFF" stroke="#B88B4A" stroke-width="1.2"/>
+<circle cx="1045" cy="158" r="2.6" fill="#B88B4A"/>
+<circle cx="1110" cy="103" r="10" fill="#FFFFFF" stroke="#B88B4A" stroke-width="1.2"/>
+<circle cx="1110" cy="103" r="2.6" fill="#B88B4A"/>
+</g><g opacity="0.24"><g id="Jantar_Mantar" stroke="#B85C43" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round">
+<rect x="896.1" y="231.6" width="247.8" height="8.4" fill="#EBD6C2"/>
+<path d="M 961.2,231.6 L 1043.1,116.1 L 1059.9,116.1 L 1059.9,231.6 Z" fill="#EBD6C2"/>
+<path d="M 906.6,177 Q 929.7,221.1 986.4,231.6" fill="none" stroke-width="1.02"/>
+<path d="M 1137.6,177 Q 1112.4,221.1 1059.9,231.6" fill="none" stroke-width="1.02"/>
+<path d="M 931.8,158.1 A 96.6,96.6 0 0 1 1120.8,158.1" fill="none" stroke-dasharray="3.15 4.2" opacity="0.45"/></g></g><text data-role="attr-main" x="940" y="258" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="9.5" font-weight="600" letter-spacing="1.8" fill="#6E4A36" opacity="0.72">SKILL GRAPH EXPLORER</text></svg>

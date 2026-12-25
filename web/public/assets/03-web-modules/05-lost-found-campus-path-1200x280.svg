@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" fill="none"><rect width="1200" height="280" fill="#FAF3EA"/><g opacity="0.40"><g id="Campus_Walkway_Notice" stroke="#B85C43" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round">
+<path d="M 800.25,232 L 911.9,162.4 L 964.1,162.4 L 1075.75,232" fill="none" opacity="0.5"/>
+<rect x="885.8" y="171.1" width="104.4" height="43.5" rx="4.35" fill="#EBD6C2"/>
+<line x1="897.4" y1="214.6" x2="897.4" y2="232"/>
+<line x1="978.6" y1="214.6" x2="978.6" y2="232"/>
+<rect x="909" y="182.7" width="20.3" height="14.5" fill="none" stroke-width="0.54"/>
+<rect x="943.8" y="182.7" width="20.3" height="14.5" fill="none" stroke-width="0.54"/>
+<rect x="926.4" y="200.1" width="20.3" height="14.5" fill="none" stroke-width="0.54"/>
+<line x1="842.3" y1="232" x2="842.3" y2="142.1"/>
+<circle cx="842.3" cy="136.3" r="7.25" fill="#EBD6C2"/>
+<line x1="1033.7" y1="232" x2="1033.7" y2="142.1"/>
+<circle cx="1033.7" cy="136.3" r="7.25" fill="#EBD6C2"/>
+<line x1="758.2" y1="232" x2="1117.8" y2="232"/></g></g><text data-role="attr-main" x="938" y="254" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="9.5" font-weight="600" letter-spacing="1.8" fill="#6E4A36" opacity="0.72">LOST &amp; FOUND BOARD</text></svg>

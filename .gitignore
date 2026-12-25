@@ -1,0 +1,30 @@
+# Environment & Secrets (NEVER commit real secrets)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Python / Django
+__pycache__/
+*.py[cod]
+backend/db.sqlite3
+backend/private_media/
+backend/staticfiles/
+.venv/
+venv/
+
+# Node / Next.js
+web/node_modules/
+web/.next/
+web/out/
+
+# Flutter / Android
+android/.dart_tool/
+android/build/
+android/.flutter-plugins*
+android/android/local.properties
+
+# OS
+.DS_Store
+Thumbs.db

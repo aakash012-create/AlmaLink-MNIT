@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="800" viewBox="0 0 560 800" fill="none"><rect width="560" height="800" fill="#13223D"/><g id="Chand_Baori" opacity="0.26" stroke="#D9A760" fill="none" stroke-linecap="round">
+<rect x="52" y="127" width="456" height="456" stroke-width="1.05"/>
+<rect x="75.45" y="150.45" width="409.1" height="409.1" stroke-width="1"/>
+<rect x="98.9" y="173.9" width="362.19" height="362.19" stroke-width="0.95"/>
+<rect x="122.35" y="197.35" width="315.29" height="315.29" stroke-width="0.9"/>
+<rect x="145.81" y="220.81" width="268.39" height="268.39" stroke-width="0.85"/>
+<rect x="169.26" y="244.26" width="221.49" height="221.49" stroke-width="0.8"/>
+<rect x="192.71" y="267.71" width="174.58" height="174.58" stroke-width="0.75"/>
+<path d="M 280,318.52 L 316.48,355 L 280,391.48 L 243.52,355 Z" stroke-width="0.9"/>
+<path d="M 280,329.92 L 284.36,344.47 L 297.73,337.27 L 290.53,350.64 L 305.08,355 L 290.53,359.36 L 297.73,372.73 L 284.36,365.53 L 280,380.08 L 275.64,365.53 L 262.27,372.73 L 269.47,359.36 L 254.92,355 L 269.47,350.64 L 262.27,337.27 L 275.64,344.47 Z" stroke-width="0.75"/></g><g opacity="0.44"><g id="MNIT_Main_Gate" stroke="#D9A760" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round">
+<rect x="147.7" y="707.4" width="264.6" height="12.6" fill="#1D2F52"/>
+<rect x="199.15" y="617.1" width="23.1" height="90.3" fill="#1D2F52"/>
+<rect x="196" y="610.8" width="29.4" height="6.3" fill="#1D2F52"/>
+<rect x="228.03" y="636" width="13.65" height="71.4" fill="#1D2F52"/>
+<rect x="232.54" y="646.5" width="4.62" height="46.2" fill="none" stroke-width="0.62"/>
+<rect x="337.75" y="617.1" width="23.1" height="90.3" fill="#1D2F52"/>
+<rect x="334.6" y="610.8" width="29.4" height="6.3" fill="#1D2F52"/>
+<rect x="318.32" y="636" width="13.65" height="71.4" fill="#1D2F52"/>
+<rect x="322.84" y="646.5" width="4.62" height="46.2" fill="none" stroke-width="0.62"/>
+<path d="M 193.9,648.6 Q 280,669.6 366.1,648.6 L 366.1,658.05 Q 280,679.05 193.9,658.05 Z" fill="#1D2F52"/>
+<line x1="222.25" y1="631.8" x2="337.75" y2="631.8" stroke-width="1.04"/>
+<rect x="149.8" y="684.3" width="49.35" height="23.1" fill="#1D2F52"/>
+<rect x="360.85" y="684.3" width="49.35" height="23.1" fill="#1D2F52"/>
+</g></g><g id="Attribution_Caption" opacity="0.8"><line x1="72" y1="738" x2="270" y2="738" stroke="#D9A760" stroke-width="0.7" opacity="0.5"/><path d="M 280,734.8 L 283.2,738 L 280,741.2 L 276.8,738 Z" fill="#D9A760" opacity="0.75"/><line x1="290" y1="738" x2="488" y2="738" stroke="#D9A760" stroke-width="0.7" opacity="0.5"/><text data-role="attr-main" x="280" y="755.5" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="10.5" font-weight="600" letter-spacing="2" fill="#E7C896">AlmaLink MNIT</text><text data-role="attr-sub" x="280" y="768.5" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="8" font-weight="400" letter-spacing="1.2" fill="#E7C896" opacity="0.78">INDEPENDENT STUDENT-BUILT NETWORK</text></g></svg>
