@@ -22,7 +22,7 @@ const NAV_ITEMS = [
   { href: "/groups", label: "Campus Modules", icon: LayoutGrid },
   { href: "/profile", label: "Profile", icon: User },
   { href: "/settings", label: "Privacy & Settings", icon: Settings },
-  { href: "/admin-panel", label: "Trust & Admin", icon: ShieldCheck },
+  { href: "/admin-panel", label: "Owner Dashboard", icon: ShieldCheck, staffOnly: true },
 ];
 
 const MOBILE_NAV = [
@@ -131,7 +131,9 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
 
       <div className="shell-grid">
         <aside className="sidebar" aria-label="Primary navigation">
-          {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+          {NAV_ITEMS.filter(
+            (item) => !item.staffOnly || user?.role === "admin" || user?.role === "moderator" || user?.is_superuser
+          ).map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
             return (
               <Link key={href} href={href} className={`nav-item${active ? " active" : ""}`}>

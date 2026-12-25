@@ -38,8 +38,14 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     class AccountStatus(models.TextChoices):
         ACTIVE = "active", "Active"
+        PENDING_APPROVAL = "pending_approval", "Pending owner approval"
+        REJECTED = "rejected", "Rejected"
         SUSPENDED = "suspended", "Suspended"
         DELETED = "deleted", "Deleted"
+
+    class AuthProvider(models.TextChoices):
+        EMAIL = "email", "Email & Password"
+        GOOGLE = "google", "Google Sign-In"
 
     class VerificationStatus(models.TextChoices):
         UNVERIFIED = "unverified", "Unverified"
@@ -55,6 +61,13 @@ class User(AbstractBaseUser, PermissionsMixin):
         max_length=24, choices=VerificationStatus.choices, default=VerificationStatus.UNVERIFIED, db_index=True
     )
     email_verified = models.BooleanField(default=False)
+    auth_provider = models.CharField(max_length=20, choices=AuthProvider.choices, default=AuthProvider.EMAIL)
+    approval_note = models.CharField(max_length=255, blank=True, default="")
+    approval_requested_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="approved_accounts"
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -64,6 +77,16 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: list[str] = []
+
+    @property
+    def is_college_email(self) -> bool:
+        from django.conf import settings
+
+        email = (self.email or "").strip().lower()
+        if "@" not in email:
+            return False
+        domain = email.rsplit("@", 1)[-1]
+        return domain in getattr(settings, "COLLEGE_EMAIL_DOMAINS", ["mnit.ac.in"])
 
     def save(self, *args, **kwargs):
         self.email = (self.email or "").strip().lower()

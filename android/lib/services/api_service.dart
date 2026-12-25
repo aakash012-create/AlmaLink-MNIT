@@ -1,12 +1,45 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../core/constants.dart';
 import '../models/models.dart';
 
+class RegisterResult {
+  final bool pendingApproval;
+  final String? message;
+  final String? error;
+  const RegisterResult({
+    this.pendingApproval = false,
+    this.message,
+    this.error,
+  });
+}
+
 /// Live REST API client for AlmaLink MNIT (/api/v1/) with secure JWT storage & refresh rotation.
 class ApiService {
+  static const Duration _timeout = Duration(seconds: 10);
+  static const String _apiBaseUrlKey = 'api_base_url';
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
+
+  Future<String> getApiBaseUrl() async {
+    final saved = await _storage.read(key: _apiBaseUrlKey);
+    final raw = (saved != null && saved.trim().isNotEmpty)
+        ? saved.trim()
+        : AppConstants.apiBaseUrl;
+    return raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
+  }
+
+  Future<void> setApiBaseUrl(String url) async {
+    final cleaned = url.trim();
+    if (cleaned.isEmpty) {
+      await _storage.delete(key: _apiBaseUrlKey);
+      return;
+    }
+    final normalized =
+        cleaned.endsWith('/') ? cleaned.substring(0, cleaned.length - 1) : cleaned;
+    await _storage.write(key: _apiBaseUrlKey, value: normalized);
+  }
 
   Future<String?> getAccessToken() => _storage.read(key: 'access_token');
   Future<String?> getRefreshToken() => _storage.read(key: 'refresh_token');
@@ -21,57 +54,140 @@ class ApiService {
     await _storage.delete(key: 'refresh_token');
   }
 
-  Future<bool> login(String email, String password) async {
-    final res = await http.post(
-      Uri.parse('${AppConstants.apiBaseUrl}/auth/login/'),
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode(<String, String>{
-        'email': email.trim().toLowerCase(),
-        'password': password,
-      }),
-    );
-    if (res.statusCode != 200) return false;
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
-    await saveTokens(data['access'] as String, data['refresh'] as String);
-    return true;
+  Future<String?> login(String email, String password) async {
+    final baseUrl = await getApiBaseUrl();
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl/auth/login/'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(<String, String>{
+            'email': email.trim().toLowerCase(),
+            'password': password,
+          }),
+        )
+        .timeout(_timeout);
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      await saveTokens(data['access'] as String, data['refresh'] as String);
+      return null;
+    }
+    return _extractErrorMessage(res, 'Sign in failed');
   }
 
-  Future<String?> register({
+  String _extractErrorMessage(http.Response res, String fallback) {
+    try {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        if (decoded['detail'] is String && (decoded['detail'] as String).isNotEmpty) {
+          return decoded['detail'] as String;
+        }
+        for (final entry in decoded.entries) {
+          final value = entry.value;
+          final label = entry.key == 'non_field_errors'
+              ? ''
+              : '${entry.key.replaceAll('_', ' ')}: ';
+          if (value is List && value.isNotEmpty) {
+            return '$label${value.first}';
+          }
+          if (value is String && value.isNotEmpty) {
+            return '$label$value';
+          }
+        }
+      }
+    } catch (_) {
+      // Non-JSON response (e.g., Django DisallowedHost HTML page).
+    }
+    return '$fallback (${res.statusCode}).';
+  }
+
+  Future<RegisterResult> register({
     required String displayName,
     required String email,
     required String password,
     required String department,
     required String role,
+    String approvalNote = '',
   }) async {
-    final res = await http.post(
-      Uri.parse('${AppConstants.apiBaseUrl}/auth/register/'),
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode(<String, dynamic>{
-        'display_name': displayName.trim(),
-        'email': email.trim().toLowerCase(),
-        'password': password,
-        'department': department.trim(),
-        'role': role,
-      }),
-    );
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final baseUrl = await getApiBaseUrl();
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl/auth/register/'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(<String, dynamic>{
+            'display_name': displayName.trim(),
+            'email': email.trim().toLowerCase(),
+            'password': password,
+            'department': department.trim(),
+            'role': role,
+            'approval_note': approvalNote.trim(),
+          }),
+        )
+        .timeout(_timeout);
     if (res.statusCode == 201) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final pending = data['requires_owner_approval'] == true || data['tokens'] == null;
+      if (pending) {
+        return RegisterResult(
+          pendingApproval: true,
+          message: data['message']?.toString() ??
+              'Your non-college email request has been sent to the app owner for approval.',
+        );
+      }
       final tokens = data['tokens'] as Map<String, dynamic>;
       await saveTokens(tokens['access'] as String, tokens['refresh'] as String);
-      return null;
+      return RegisterResult(message: data['message']?.toString());
     }
-    return data['detail']?.toString() ?? 'Registration failed (${res.statusCode}).';
+    return RegisterResult(error: _extractErrorMessage(res, 'Registration failed'));
+  }
+
+  Future<RegisterResult> googleSignIn({
+    required String idToken,
+    String role = 'student',
+    String department = '',
+    String approvalNote = '',
+  }) async {
+    final baseUrl = await getApiBaseUrl();
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl/auth/google/'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(<String, dynamic>{
+            'id_token': idToken,
+            'role': role,
+            'department': department.trim(),
+            'approval_note': approvalNote.trim(),
+          }),
+        )
+        .timeout(_timeout);
+    if (res.statusCode == 200 || res.statusCode == 201) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final pending = data['requires_owner_approval'] == true || data['tokens'] == null;
+      if (pending) {
+        return RegisterResult(
+          pendingApproval: true,
+          message: data['message']?.toString() ??
+              'Your non-college Google account is waiting for approval from the app owner.',
+        );
+      }
+      final tokens = data['tokens'] as Map<String, dynamic>;
+      await saveTokens(tokens['access'] as String, tokens['refresh'] as String);
+      return RegisterResult(message: data['message']?.toString());
+    }
+    return RegisterResult(error: _extractErrorMessage(res, 'Google sign in failed'));
   }
 
   Future<void> logout() async {
     final refresh = await getRefreshToken();
     if (refresh != null) {
       try {
-        await http.post(
-          Uri.parse('${AppConstants.apiBaseUrl}/auth/logout/'),
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode(<String, String>{'refresh': refresh}),
-        );
+        final baseUrl = await getApiBaseUrl();
+        await http
+            .post(
+              Uri.parse('$baseUrl/auth/logout/'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode(<String, String>{'refresh': refresh}),
+            )
+            .timeout(_timeout);
       } catch (_) {}
     }
     await clearTokens();
@@ -83,25 +199,28 @@ class ApiService {
     Map<String, dynamic>? body,
     bool retried = false,
   }) async {
+    final baseUrl = await getApiBaseUrl();
     final token = await getAccessToken();
-    final uri = Uri.parse('${AppConstants.apiBaseUrl}$path');
+    final uri = Uri.parse('$baseUrl$path');
     final headers = <String, String>{
       'Content-Type': 'application/json',
       if (token != null) 'Authorization': 'Bearer $token',
     };
     final encoded = body != null ? jsonEncode(body) : null;
     final res = method == 'POST'
-        ? await http.post(uri, headers: headers, body: encoded)
-        : await http.get(uri, headers: headers);
+        ? await http.post(uri, headers: headers, body: encoded).timeout(_timeout)
+        : await http.get(uri, headers: headers).timeout(_timeout);
 
     if (res.statusCode == 401 && !retried) {
       final refresh = await getRefreshToken();
       if (refresh != null) {
-        final rr = await http.post(
-          Uri.parse('${AppConstants.apiBaseUrl}/auth/refresh/'),
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode(<String, String>{'refresh': refresh}),
-        );
+        final rr = await http
+            .post(
+              Uri.parse('$baseUrl/auth/refresh/'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode(<String, String>{'refresh': refresh}),
+            )
+            .timeout(_timeout);
         if (rr.statusCode == 200) {
           final rd = jsonDecode(rr.body) as Map<String, dynamic>;
           await saveTokens(

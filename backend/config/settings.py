@@ -221,6 +221,18 @@ EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "true").lower() in ("1", "true", "yes")
 
+# College email policy & Google OAuth (set in backend/.env for real Google Sign-In)
+COLLEGE_EMAIL_DOMAINS = [
+    d.strip().lower().lstrip("@")
+    for d in os.getenv("COLLEGE_EMAIL_DOMAINS", "mnit.ac.in").split(",")
+    if d.strip()
+]
+GOOGLE_OAUTH_CLIENT_IDS = [
+    c.strip()
+    for c in os.getenv("GOOGLE_OAUTH_CLIENT_IDS", os.getenv("GOOGLE_OAUTH_CLIENT_ID", "")).split(",")
+    if c.strip()
+]
+
 # Upload safety baseline
 MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
 ALLOWED_UPLOAD_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".pdf"}

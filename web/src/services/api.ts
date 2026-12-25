@@ -62,7 +62,14 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, _retri
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  } catch {
+    throw new Error(
+      `Cannot reach the backend API at ${API_BASE}. Make sure the backend server is running on port 8000 (use start-dev.ps1 or start-phone.ps1) and check CORS / .env.local.`
+    );
+  }
 
   if (res.status === 401 && !_retried && !path.startsWith("/auth/")) {
     const refreshed = await tryRefreshToken();

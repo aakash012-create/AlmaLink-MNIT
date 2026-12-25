@@ -5,7 +5,8 @@ from django.urls import path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from apps.accounts.views import (
-    LoginView, LogoutView, MeView, PasswordResetConfirmView,
+    AdminOverviewView, AuthConfigView, GoogleAuthView, LoginView, LogoutView, MeView,
+    OwnerApprovalDecisionView, OwnerApprovalQueueView, PasswordResetConfirmView,
     PasswordResetRequestView, RefreshView, RegisterView, VerifyEmailView,
 )
 from apps.alumni.views import AlumniDirectoryView, OwnAlumniProfileView
@@ -55,7 +56,9 @@ urlpatterns = [
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
 
     # Auth & Entry
+    path("api/v1/auth/config/", AuthConfigView.as_view()),
     path("api/v1/auth/register/", RegisterView.as_view()),
+    path("api/v1/auth/google/", GoogleAuthView.as_view()),
     path("api/v1/auth/login/", LoginView.as_view()),
     path("api/v1/auth/refresh/", RefreshView.as_view()),
     path("api/v1/auth/logout/", LogoutView.as_view()),
@@ -63,6 +66,11 @@ urlpatterns = [
     path("api/v1/auth/password-reset/", PasswordResetRequestView.as_view()),
     path("api/v1/auth/password-reset/confirm/", PasswordResetConfirmView.as_view()),
     path("api/v1/auth/me/", MeView.as_view()),
+
+    # Owner Dashboard & Access Approvals
+    path("api/v1/admin/overview/", AdminOverviewView.as_view()),
+    path("api/v1/admin/pending-users/", OwnerApprovalQueueView.as_view()),
+    path("api/v1/admin/pending-users/<uuid:pk>/decision/", OwnerApprovalDecisionView.as_view()),
 
     # Profiles & Directory
     path("api/v1/profile/me/", OwnProfileView.as_view()),

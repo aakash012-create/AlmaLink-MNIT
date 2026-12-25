@@ -1,4 +1,6 @@
 """Comprehensive security, privacy, lifecycle & API tests (Blueprint Pages 8–12)."""
+from unittest.mock import patch
+
 from django.core import mail
 from django.test import override_settings
 from rest_framework import status
@@ -41,23 +43,115 @@ class BlueprintSecurityAndFlowTests(APITestCase):
         )
         Profile.objects.create(user=self.mod, display_name="Moderator User", department="Admin")
 
+        self.owner = User.objects.create_superuser(
+            email="owner@mnit.ac.in", password="OwnerStrongPassword#2026",
+        )
+        Profile.objects.create(user=self.owner, display_name="App Owner", department="Admin")
+
     def test_register_and_verify_email_flow(self):
         res = self.client.post("/api/v1/auth/register/", {
-            "email": "fresh@example.com",
+            "email": "fresh@mnit.ac.in",
             "password": "StrongPassword#2026",
             "display_name": "Kiran Patel",
             "department": "Civil",
             "admission_year": 2024,
         }, format="json")
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(res.data["is_college_email"])
+        self.assertFalse(res.data["requires_owner_approval"])
+        self.assertIsNotNone(res.data["tokens"])
         # Never expose OTP directly in HTTP JSON responses
         self.assertNotIn("dev_verification_code", res.data)
         self.assertEqual(len(mail.outbox), 1)
-        code = EmailVerificationCode.objects.get(user__email="fresh@example.com").code
+        code = EmailVerificationCode.objects.get(user__email="fresh@mnit.ac.in").code
         self.assertIn(code, mail.outbox[0].body)
-        ver = self.client.post("/api/v1/auth/verify-email/", {"email": "fresh@example.com", "code": code}, format="json")
+        ver = self.client.post("/api/v1/auth/verify-email/", {"email": "fresh@mnit.ac.in", "code": code}, format="json")
         self.assertEqual(ver.status_code, status.HTTP_200_OK)
         self.assertTrue(ver.data["user"]["email_verified"])
+
+    def test_non_college_email_requires_owner_approval(self):
+        # Also confirm spoofed domains are NOT treated as college email.
+        for bad_email in ("alum@gmail.com", "spoof@evilmnit.ac.in", "spoof@mnit.ac.in.evil.com"):
+            res = self.client.post("/api/v1/auth/register/", {
+                "email": bad_email,
+                "password": "StrongPassword#2026",
+                "display_name": "External Applicant",
+                "department": "ME",
+                "approval_note": "2019 alumnus",
+            }, format="json")
+            self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+            self.assertFalse(res.data["is_college_email"])
+            self.assertTrue(res.data["requires_owner_approval"])
+            self.assertIsNone(res.data["tokens"])
+
+        # Wrong password must return 401 (don't leak approval status).
+        wrong = self.client.post("/api/v1/auth/login/", {"email": "alum@gmail.com", "password": "WrongPassword!"}, format="json")
+        self.assertEqual(wrong.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Correct password while pending must return 403.
+        pending_login = self.client.post("/api/v1/auth/login/", {"email": "alum@gmail.com", "password": "StrongPassword#2026"}, format="json")
+        self.assertEqual(pending_login.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Regular student and moderator CANNOT access owner-only approval queue.
+        self.client.force_authenticate(user=self.student)
+        self.assertEqual(self.client.get("/api/v1/admin/pending-users/").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get("/api/v1/admin/overview/").status_code, status.HTTP_403_FORBIDDEN)
+        self.client.force_authenticate(user=self.mod)
+        self.assertEqual(self.client.get("/api/v1/admin/pending-users/").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get("/api/v1/admin/overview/").status_code, status.HTTP_200_OK)
+
+        # Owner approves alum@gmail.com and rejects spoof@evilmnit.ac.in.
+        self.client.force_authenticate(user=self.owner)
+        queue = self.client.get("/api/v1/admin/pending-users/")
+        self.assertEqual(queue.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(queue.data["results"]), 3)
+
+        alum = User.objects.get(email="alum@gmail.com")
+        approve = self.client.post(f"/api/v1/admin/pending-users/{alum.id}/decision/", {"decision": "approve", "note": "Verified batch 2019"}, format="json")
+        self.assertEqual(approve.status_code, status.HTTP_200_OK)
+        self.assertEqual(approve.data["account_status"], User.AccountStatus.ACTIVE)
+
+        spoof = User.objects.get(email="spoof@evilmnit.ac.in")
+        reject = self.client.post(f"/api/v1/admin/pending-users/{spoof.id}/decision/", {"decision": "reject", "note": "Not verified"}, format="json")
+        self.assertEqual(reject.status_code, status.HTTP_200_OK)
+        self.assertEqual(reject.data["account_status"], User.AccountStatus.REJECTED)
+
+        # Now alum can log in; rejected spoof still gets 403.
+        self.client.force_authenticate(user=None)
+        ok_login = self.client.post("/api/v1/auth/login/", {"email": "alum@gmail.com", "password": "StrongPassword#2026"}, format="json")
+        self.assertEqual(ok_login.status_code, status.HTTP_200_OK)
+        self.assertIn("access", ok_login.data)
+
+        rej_login = self.client.post("/api/v1/auth/login/", {"email": "spoof@evilmnit.ac.in", "password": "StrongPassword#2026"}, format="json")
+        self.assertEqual(rej_login.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_google_auth_enforces_college_domain_and_config(self):
+        # Without GOOGLE_OAUTH_CLIENT_IDS configured, returns 503 honestly.
+        with override_settings(GOOGLE_OAUTH_CLIENT_IDS=[]):
+            res = self.client.post("/api/v1/auth/google/", {"id_token": "fake"}, format="json")
+            self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        # College Google account gets instant access.
+        with patch("apps.accounts.views.verify_google_id_token", return_value={
+            "email": "google.student@mnit.ac.in", "name": "Priya Sharma", "picture": "", "hd": "mnit.ac.in",
+        }):
+            g_ok = self.client.post("/api/v1/auth/google/", {"id_token": "valid-college"}, format="json")
+            self.assertEqual(g_ok.status_code, status.HTTP_201_CREATED)
+            self.assertTrue(g_ok.data["is_college_email"])
+            self.assertFalse(g_ok.data["requires_owner_approval"])
+            self.assertIsNotNone(g_ok.data["tokens"])
+
+        # Non-college Google account waits for owner approval.
+        with patch("apps.accounts.views.verify_google_id_token", return_value={
+            "email": "outside@gmail.com", "name": "Outside User", "picture": "", "hd": "",
+        }):
+            g_pending = self.client.post("/api/v1/auth/google/", {"id_token": "valid-ext", "approval_note": "Alumnus 2018"}, format="json")
+            self.assertEqual(g_pending.status_code, status.HTTP_201_CREATED)
+            self.assertTrue(g_pending.data["requires_owner_approval"])
+            self.assertIsNone(g_pending.data["tokens"])
+
+            g_retry = self.client.post("/api/v1/auth/google/", {"id_token": "valid-ext"}, format="json")
+            self.assertEqual(g_retry.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_public_profile_never_leaks_private_fields(self):
         self.client.force_authenticate(user=self.other)

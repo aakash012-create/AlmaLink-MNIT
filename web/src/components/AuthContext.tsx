@@ -11,6 +11,10 @@ export interface AuthUser {
   account_status: string;
   verification_status: VerificationStatus;
   email_verified: boolean;
+  is_superuser?: boolean;
+  is_college_email?: boolean;
+  auth_provider?: "email" | "google";
+  approval_note?: string;
   created_at: string;
 }
 
