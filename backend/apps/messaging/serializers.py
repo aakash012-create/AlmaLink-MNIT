@@ -18,7 +18,7 @@ class ConversationMemberSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ConversationMember
-        fields = ("user_id", "display_name", "accepted")
+        fields = ("user_id", "display_name", "accepted", "is_admin")
 
 
 class ConversationSerializer(serializers.ModelSerializer):
@@ -27,7 +27,7 @@ class ConversationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Conversation
-        fields = ("id", "is_request", "members", "last_message", "updated_at")
+        fields = ("id", "is_group", "name", "created_by", "is_request", "members", "last_message", "updated_at")
 
     def get_last_message(self, obj: Conversation):
         msg = obj.messages.order_by("-created_at").first()

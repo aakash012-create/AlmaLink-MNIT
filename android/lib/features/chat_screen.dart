@@ -8,12 +8,16 @@ class ChatScreen extends StatefulWidget {
   final String conversationId;
   final String peerName;
   final String myUserId;
+  final bool isGroup;
+  final int memberCount;
 
   const ChatScreen({
     super.key,
     required this.conversationId,
     required this.peerName,
     required this.myUserId,
+    this.isGroup = false,
+    this.memberCount = 2,
   });
 
   @override
@@ -109,7 +113,10 @@ class _ChatScreenState extends State<ChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.peerName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            const Text('MNIT Jaipur Chat', style: TextStyle(fontSize: 11, color: Colors.white70)),
+            Text(
+              widget.isGroup ? '${widget.memberCount} members · Group Chat' : 'MNIT Jaipur Chat',
+              style: const TextStyle(fontSize: 11, color: Colors.white70),
+            ),
           ],
         ),
       ),
@@ -152,9 +159,27 @@ class _ChatScreenState extends State<ChatScreen> {
                                   BoxShadow(color: Color(0x11000000), blurRadius: 2, offset: Offset(0, 1)),
                                 ],
                               ),
-                              child: Text(
-                                (m['body'] ?? '').toString(),
-                                style: TextStyle(color: mine ? Colors.white : Colors.black87, fontSize: 14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (widget.isGroup && !mine)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 2),
+                                      child: Text(
+                                        (m['sender_name'] ?? 'Member').toString(),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: AlmaLinkTheme.terracotta,
+                                        ),
+                                      ),
+                                    ),
+                                  Text(
+                                    (m['body'] ?? '').toString(),
+                                    style: TextStyle(color: mine ? Colors.white : Colors.black87, fontSize: 14),
+                                  ),
+                                ],
                               ),
                             ),
                           );

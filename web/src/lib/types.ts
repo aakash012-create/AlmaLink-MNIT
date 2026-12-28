@@ -83,8 +83,11 @@ export interface OpportunityItem {
 
 export interface ConversationItem {
   id: string;
+  is_group?: boolean;
+  name?: string;
+  created_by?: string | null;
   is_request: boolean;
-  members: { user_id: string; display_name: string; accepted: boolean }[];
+  members: { user_id: string; display_name: string; accepted: boolean; is_admin?: boolean }[];
   last_message: { sender_name: string; body: string; created_at: string } | null;
 }
 

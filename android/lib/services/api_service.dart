@@ -379,6 +379,25 @@ class ApiService {
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> createGroupConversation(
+    String name,
+    List<String> memberIds,
+  ) async {
+    final res = await _authedRequest(
+      'POST',
+      '/conversations/',
+      body: <String, dynamic>{
+        'is_group': true,
+        'name': name.trim(),
+        'member_ids': memberIds,
+      },
+    );
+    if (res.statusCode != 201 && res.statusCode != 200) {
+      throw Exception(_extractErrorMessage(res, 'Could not create group'));
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
   Future<List<Map<String, dynamic>>> fetchMessages(String conversationId) async {
     final res = await _authedRequest('GET', '/conversations/$conversationId/messages/');
     if (res.statusCode != 200) {

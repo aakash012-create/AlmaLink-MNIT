@@ -1,4 +1,4 @@
-"""Private conversations & messages with strict membership enforcement (anti-IDOR, Blueprint Page 9)."""
+"""Private & group conversations with strict membership enforcement (anti-IDOR, Blueprint Page 9)."""
 import uuid
 from django.conf import settings
 from django.db import models
@@ -6,6 +6,11 @@ from django.db import models
 
 class Conversation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    is_group = models.BooleanField(default=False, db_index=True)
+    name = models.CharField(max_length=120, blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="created_groups"
+    )
     is_request = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -16,6 +21,7 @@ class ConversationMember(models.Model):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="members")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="conversations")
     accepted = models.BooleanField(default=True)
+    is_admin = models.BooleanField(default=False)
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

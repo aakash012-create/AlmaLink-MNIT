@@ -33,7 +33,10 @@ from apps.memories.views import BatchMemoryListCreateView
 from apps.mentorship.views import (
     MentorListView, MentorOptInView, MentorshipRequestListCreateView, MentorshipRespondView,
 )
-from apps.messaging.views import ConversationAcceptView, ConversationListCreateView, ConversationMessagesView
+from apps.messaging.views import (
+    ConversationAcceptView, ConversationAddMembersView, ConversationLeaveView,
+    ConversationListCreateView, ConversationMessagesView,
+)
 from apps.moderation.views import (
     AuditLogListView, ReportActionView, ReportCreateView, ReportQueueView,
 )
@@ -124,10 +127,12 @@ urlpatterns = [
     path("api/v1/opportunities/<uuid:pk>/bookmark/", OpportunityBookmarkToggleView.as_view()),
     path("api/v1/opportunities/<uuid:pk>/apply/", OpportunityApplyView.as_view()),
 
-    # Messaging
+    # Messaging (1-to-1 DMs & Group Chats)
     path("api/v1/conversations/", ConversationListCreateView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/messages/", ConversationMessagesView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/accept/", ConversationAcceptView.as_view()),
+    path("api/v1/conversations/<uuid:conversation_id>/members/", ConversationAddMembersView.as_view()),
+    path("api/v1/conversations/<uuid:conversation_id>/leave/", ConversationLeaveView.as_view()),
 
     # Notifications & FCM Device Tokens
     path("api/v1/notifications/", NotificationListView.as_view()),

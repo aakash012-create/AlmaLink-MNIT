@@ -111,6 +111,86 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  Future<void> _showCreateGroupDialog() async {
+    List<Map<String, dynamic>> users = const [];
+    try {
+      users = (await _api.fetchList('/users/'))
+          .where((u) => u['user_id']?.toString() != _myUserId)
+          .toList();
+    } catch (_) {}
+    if (!mounted) return;
+    final nameCtrl = TextEditingController();
+    final selected = <String>{};
+    final created = await showDialog<Map<String, dynamic>?>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Create Group Chat'),
+          content: SizedBox(
+            width: 340,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Group Name (e.g. AIDE 2026)'),
+                  ),
+                  const SizedBox(height: 10),
+                  for (final u in users)
+                    CheckboxListTile(
+                      dense: true,
+                      value: selected.contains(u['user_id'].toString()),
+                      title: Text((u['display_name'] ?? 'Member').toString()),
+                      subtitle: Text('${u['department'] ?? 'MNIT Jaipur'} · ${u['role'] ?? 'student'}'),
+                      onChanged: (v) {
+                        setDialogState(() {
+                          final uid = u['user_id'].toString();
+                          if (v == true) {
+                            selected.add(uid);
+                          } else {
+                            selected.remove(uid);
+                          }
+                        });
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
+                final grp = await _api.createGroupConversation(nameCtrl.text, selected.toList());
+                if (ctx.mounted) Navigator.pop(ctx, grp);
+              },
+              child: const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    if (created != null && mounted) {
+      final members = (created['members'] as List<dynamic>? ?? const []);
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => ChatScreen(
+            conversationId: created['id'].toString(),
+            peerName: (created['name'] ?? 'Group Chat').toString(),
+            myUserId: _myUserId,
+            isGroup: true,
+            memberCount: members.length,
+          ),
+        ),
+      );
+      if (_index == 0) _loadTab();
+    }
+  }
+
   Future<void> _showNewChatPicker() async {
     List<Map<String, dynamic>> users = const [];
     try {
@@ -123,29 +203,43 @@ class _HomeShellState extends State<HomeShell> {
       context: context,
       builder: (ctx) => Padding(
         padding: const EdgeInsets.all(16),
-        child: users.isEmpty
-            ? const Padding(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: AlmaLinkTheme.terracotta,
+                foregroundColor: Colors.white,
+                child: Icon(Icons.group_add),
+              ),
+              title: const Text('Create Group Chat', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('Talk with multiple students & alumni'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showCreateGroupDialog();
+              },
+            ),
+            const Divider(),
+            if (users.isEmpty)
+              const Padding(
                 padding: EdgeInsets.all(20),
                 child: Text('No other students or alumni registered yet.'),
               )
-            : ListView.builder(
-                shrinkWrap: true,
-                itemCount: users.length,
-                itemBuilder: (_, i) {
-                  final u = users[i];
-                  final name = (u['display_name'] ?? 'Member').toString();
-                  final sub = '${u['department'] ?? 'MNIT Jaipur'} · ${u['role'] ?? 'student'}';
-                  return ListTile(
-                    leading: CircleAvatar(child: Text(name.substring(0, 1).toUpperCase())),
-                    title: Text(name),
-                    subtitle: Text(sub),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _openChatWith(u['user_id'].toString(), name);
-                    },
-                  );
-                },
-              ),
+            else
+              for (final u in users)
+                ListTile(
+                  leading: CircleAvatar(
+                    child: Text(((u['display_name'] ?? 'M').toString()).substring(0, 1).toUpperCase()),
+                  ),
+                  title: Text((u['display_name'] ?? 'Member').toString()),
+                  subtitle: Text('${u['department'] ?? 'MNIT Jaipur'} · ${u['role'] ?? 'student'}'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openChatWith(u['user_id'].toString(), (u['display_name'] ?? 'Member').toString());
+                  },
+                ),
+          ],
+        ),
       ),
     );
   }
@@ -549,20 +643,27 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _buildItemCard(Map<String, dynamic> row) {
     if (_index == 0) {
+      final isGroup = row['is_group'] == true;
       final members = (row['members'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>();
       final peer = members.firstWhere(
         (m) => m['user_id']?.toString() != _myUserId,
         orElse: () => members.isNotEmpty ? members.first : <String, dynamic>{},
       );
-      final peerName = (peer['display_name'] ?? 'Member').toString();
+      final peerName = isGroup
+          ? (row['name'] ?? 'Group Chat').toString()
+          : (peer['display_name'] ?? 'Member').toString();
       final lastMsg = row['last_message'] as Map<String, dynamic>?;
-      final preview = (lastMsg?['body'] ?? 'Tap to start chatting').toString();
+      final preview = lastMsg != null
+          ? (isGroup ? '${lastMsg['sender_name']}: ${lastMsg['body']}' : (lastMsg['body'] ?? '').toString())
+          : (isGroup ? '${members.length} members' : 'Tap to start chatting');
       return Card(
         child: ListTile(
           leading: CircleAvatar(
-            backgroundColor: AlmaLinkTheme.terracotta,
+            backgroundColor: isGroup ? AlmaLinkTheme.terracotta : AlmaLinkTheme.royalIndigo,
             foregroundColor: Colors.white,
-            child: Text(peerName.isNotEmpty ? peerName[0].toUpperCase() : 'M'),
+            child: isGroup
+                ? const Icon(Icons.groups, size: 20)
+                : Text(peerName.isNotEmpty ? peerName[0].toUpperCase() : 'M'),
           ),
           title: Text(peerName, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -575,6 +676,8 @@ class _HomeShellState extends State<HomeShell> {
                   conversationId: row['id'].toString(),
                   peerName: peerName,
                   myUserId: _myUserId,
+                  isGroup: isGroup,
+                  memberCount: members.length,
                 ),
               ),
             );
