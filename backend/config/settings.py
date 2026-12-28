@@ -228,6 +228,11 @@ GMAIL_CLIENT_ID = os.getenv("GMAIL_CLIENT_ID", "")
 GMAIL_CLIENT_SECRET = os.getenv("GMAIL_CLIENT_SECRET", "")
 GMAIL_REFRESH_TOKEN = os.getenv("GMAIL_REFRESH_TOKEN", "")
 
+# Optional Cloudinary permanent storage for Reel videos (recommended on Render Free)
+CLOUDINARY_CLOUD_NAME = os.getenv("CLOUDINARY_CLOUD_NAME", "")
+CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY", "")
+CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET", "")
+
 # College email policy & Google OAuth (set in backend/.env for real Google Sign-In)
 COLLEGE_EMAIL_DOMAINS = [
     d.strip().lower().lstrip("@")

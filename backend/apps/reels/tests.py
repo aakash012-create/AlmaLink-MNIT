@@ -1,4 +1,9 @@
+import io
+import json
+from unittest.mock import patch
+
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -57,3 +62,35 @@ class ReelsUploadTests(APITestCase):
         self.client.force_authenticate(user=self.student)
         self.assertEqual(self.client.delete(f"/api/v1/reels/{reel_id}/").status_code, status.HTTP_204_NO_CONTENT)
         self.assertEqual(Reel.objects.count(), 0)
+
+    @override_settings(
+        CLOUDINARY_CLOUD_NAME="demo-cloud",
+        CLOUDINARY_API_KEY="123456",
+        CLOUDINARY_API_SECRET="secret-xyz",
+    )
+    def test_cloudinary_permanent_upload_stores_secure_url(self):
+        class FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        self.client.force_authenticate(user=self.student)
+        mp4 = SimpleUploadedFile("fest.mp4", b"\x00\x00\x00\x18ftypmp42", content_type="video/mp4")
+        with patch("apps.reels.views.urlopen", return_value=FakeResp(
+            json.dumps({"secure_url": "https://res.cloudinary.com/demo-cloud/video/upload/v1/almalink_mnit/reels/fest.mp4"}).encode("utf-8")
+        )) as mock_open:
+            created = self.client.post(
+                "/api/v1/reels/",
+                {"caption": "Blitzschlag", "video_file": mp4},
+                format="multipart",
+            )
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(mock_open.call_count, 1)
+        self.assertEqual(
+            created.data["playback_url"],
+            "https://res.cloudinary.com/demo-cloud/video/upload/v1/almalink_mnit/reels/fest.mp4",
+        )
+        reel = Reel.objects.get(pk=created.data["id"])
+        self.assertFalse(bool(reel.video_file))
