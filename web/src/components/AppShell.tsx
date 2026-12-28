@@ -242,12 +242,15 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
       </div>
 
       <nav className="bottom-nav" aria-label="Mobile navigation">
-        {MOBILE_NAV.map(({ href, label, icon: Icon }) => (
-          <Link key={href} href={href} className={pathname === href ? "active" : ""}>
-            <Icon size={18} />
-            <span>{label}</span>
-          </Link>
-        ))}
+        {MOBILE_NAV.map(({ href, label, icon: Icon }) => {
+          const active = pathname === href;
+          return (
+            <Link key={href} href={href} className={active ? "active" : ""} aria-label={label} title={label}>
+              <Icon size={22} strokeWidth={active ? 2.4 : 1.9} />
+              <span>{label}</span>
+            </Link>
+          );
+        })}
       </nav>
 
       {menuOpen && (
