@@ -28,7 +28,7 @@ export default function LoginPage() {
       });
       saveTokens(data.access, data.refresh);
       await refreshAuth();
-      router.push("/feed");
+      router.push("/messages");
     } catch (err) {
       setError(
         err instanceof Error
@@ -51,7 +51,7 @@ export default function LoginPage() {
     }
     saveTokens(res.tokens.access, res.tokens.refresh);
     await refreshAuth();
-    router.push(res.is_new_user ? "/onboarding" : "/feed");
+    router.push(res.is_new_user ? "/onboarding" : "/messages");
   }
 
   return (

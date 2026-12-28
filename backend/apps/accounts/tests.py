@@ -153,6 +153,95 @@ class BlueprintSecurityAndFlowTests(APITestCase):
             g_retry = self.client.post("/api/v1/auth/google/", {"id_token": "valid-ext"}, format="json")
             self.assertEqual(g_retry.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_resend_and_admin_email_otp_system(self):
+        unverified = User.objects.create_user(
+            email="unverified@mnit.ac.in", password="StrongPassword#2026",
+            role=User.Role.STUDENT, email_verified=False,
+        )
+        Profile.objects.create(user=unverified, display_name="OTP Tester", department="CSE")
+
+        # User can request a fresh 6-digit OTP email.
+        r1 = self.client.post("/api/v1/auth/resend-otp/", {"email": "unverified@mnit.ac.in"}, format="json")
+        self.assertEqual(r1.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 1)
+        first_otp = EmailVerificationCode.objects.filter(user=unverified, used=False).latest("created_at")
+        self.assertEqual(len(first_otp.code), 6)
+        self.assertTrue(first_otp.code.isdigit())
+        self.assertIn(first_otp.code, mail.outbox[0].body)
+
+        # Student and moderator CANNOT access owner OTP endpoints.
+        self.client.force_authenticate(user=self.student)
+        self.assertEqual(self.client.get("/api/v1/admin/otp/").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.post("/api/v1/admin/otp/send/", {"email": "unverified@mnit.ac.in"}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+        self.client.force_authenticate(user=self.mod)
+        self.assertEqual(self.client.get("/api/v1/admin/otp/").status_code, status.HTTP_403_FORBIDDEN)
+
+        # Owner sends a fresh OTP (invalidates old one, never leaks plaintext code in JSON).
+        self.client.force_authenticate(user=self.owner)
+        sent = self.client.post("/api/v1/admin/otp/send/", {"email": "unverified@mnit.ac.in", "purpose": "verify_email"}, format="json")
+        self.assertEqual(sent.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 2)
+        new_otp = EmailVerificationCode.objects.filter(user=unverified, used=False).latest("created_at")
+        self.assertNotIn(new_otp.code, str(sent.data))
+        self.assertIn(new_otp.code, mail.outbox[1].body)
+
+        # OTP overview lists metadata only (no secret code leaked).
+        overview = self.client.get("/api/v1/admin/otp/")
+        self.assertEqual(overview.status_code, status.HTTP_200_OK)
+        self.assertNotIn(new_otp.code, str(overview.data))
+        self.assertGreaterEqual(len(overview.data["recent_codes"]), 2)
+
+        # Wrong OTP fails with 400; valid OTP verifies user and marks code used.
+        bad = self.client.post("/api/v1/admin/otp/verify/", {"email": "unverified@mnit.ac.in", "code": "000000" if new_otp.code != "000000" else "111111"}, format="json")
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+        ok = self.client.post("/api/v1/admin/otp/verify/", {"email": "unverified@mnit.ac.in", "code": new_otp.code}, format="json")
+        self.assertEqual(ok.status_code, status.HTTP_200_OK)
+        unverified.refresh_from_db()
+        self.assertTrue(unverified.email_verified)
+
+    @override_settings(
+        GMAIL_CLIENT_ID="test-client-id",
+        GMAIL_CLIENT_SECRET="test-client-secret",
+        GMAIL_REFRESH_TOKEN="test-refresh-token",
+        DEFAULT_FROM_EMAIL="owner@gmail.com",
+    )
+    def test_direct_gmail_api_otp_delivery(self):
+        import io
+        import json
+
+        unverified = User.objects.create_user(
+            email="gmailotp@mnit.ac.in", password="StrongPassword#2026",
+            role=User.Role.STUDENT, email_verified=False,
+        )
+        Profile.objects.create(user=unverified, display_name="Gmail OTP User", department="CSE")
+
+        calls = []
+
+        class FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(req, timeout=10):
+            calls.append(req.full_url)
+            if "oauth2.googleapis.com/token" in req.full_url:
+                return FakeResp(json.dumps({"access_token": "fake-access-token"}).encode("utf-8"))
+            return FakeResp(json.dumps({"id": "msg-123"}).encode("utf-8"))
+
+        self.client.force_authenticate(user=self.owner)
+        with patch("apps.accounts.views.urlopen", side_effect=fake_urlopen):
+            res = self.client.post("/api/v1/admin/otp/send/", {"email": "gmailotp@mnit.ac.in"}, format="json")
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data["email_delivery"]["mode"], "gmail_api")
+        self.assertTrue(res.data["email_delivery"]["configured"])
+        self.assertEqual(len(calls), 2)
+        self.assertIn("oauth2.googleapis.com/token", calls[0])
+        self.assertIn("gmail.googleapis.com/gmail/v1/users/me/messages/send", calls[1])
+
     def test_public_profile_never_leaks_private_fields(self):
         self.client.force_authenticate(user=self.other)
         res = self.client.get(f"/api/v1/users/{self.student.id}/")

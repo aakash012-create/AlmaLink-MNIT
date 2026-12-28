@@ -131,6 +131,18 @@ class VerifyEmailSerializer(serializers.Serializer):
     code = serializers.CharField(min_length=6, max_length=6)
 
 
+class ResendOtpSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class AdminOtpSendSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    purpose = serializers.ChoiceField(
+        choices=[("verify_email", "Verify email"), ("password_reset", "Password reset")],
+        default="verify_email",
+    )
+
+
 class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField()
 

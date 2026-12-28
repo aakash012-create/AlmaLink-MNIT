@@ -5,9 +5,16 @@ from django.urls import path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from apps.accounts.views import (
+    AdminOtpOverviewView, AdminOtpSendView, AdminOtpVerifyView,
     AdminOverviewView, AuthConfigView, GoogleAuthView, LoginView, LogoutView, MeView,
     OwnerApprovalDecisionView, OwnerApprovalQueueView, PasswordResetConfirmView,
-    PasswordResetRequestView, RefreshView, RegisterView, VerifyEmailView,
+    PasswordResetRequestView, RefreshView, RegisterView, ResendEmailOtpView, VerifyEmailView,
+)
+from apps.ads.views import (
+    ActiveAdsListView, AdClickView, AdImpressionView, AdminAdsDetailView, AdminAdsListCreateView,
+)
+from apps.reels.views import (
+    ReelDetailView, ReelLikeToggleView, ReelListCreateView, ReelStreamView,
 )
 from apps.alumni.views import AlumniDirectoryView, OwnAlumniProfileView
 from apps.comments.views import CommentDeleteView, PostCommentListCreateView
@@ -63,6 +70,7 @@ urlpatterns = [
     path("api/v1/auth/refresh/", RefreshView.as_view()),
     path("api/v1/auth/logout/", LogoutView.as_view()),
     path("api/v1/auth/verify-email/", VerifyEmailView.as_view()),
+    path("api/v1/auth/resend-otp/", ResendEmailOtpView.as_view()),
     path("api/v1/auth/password-reset/", PasswordResetRequestView.as_view()),
     path("api/v1/auth/password-reset/confirm/", PasswordResetConfirmView.as_view()),
     path("api/v1/auth/me/", MeView.as_view()),
@@ -71,6 +79,9 @@ urlpatterns = [
     path("api/v1/admin/overview/", AdminOverviewView.as_view()),
     path("api/v1/admin/pending-users/", OwnerApprovalQueueView.as_view()),
     path("api/v1/admin/pending-users/<uuid:pk>/decision/", OwnerApprovalDecisionView.as_view()),
+    path("api/v1/admin/otp/", AdminOtpOverviewView.as_view()),
+    path("api/v1/admin/otp/send/", AdminOtpSendView.as_view()),
+    path("api/v1/admin/otp/verify/", AdminOtpVerifyView.as_view()),
 
     # Profiles & Directory
     path("api/v1/profile/me/", OwnProfileView.as_view()),
@@ -141,4 +152,17 @@ urlpatterns = [
     path("api/v1/admin/reports/", ReportQueueView.as_view()),
     path("api/v1/admin/reports/<uuid:pk>/action/", ReportActionView.as_view()),
     path("api/v1/admin/audit-logs/", AuditLogListView.as_view()),
+
+    # Sponsored Ads & Owner Ads Manager
+    path("api/v1/ads/", ActiveAdsListView.as_view()),
+    path("api/v1/ads/<uuid:pk>/impression/", AdImpressionView.as_view()),
+    path("api/v1/ads/<uuid:pk>/click/", AdClickView.as_view()),
+    path("api/v1/admin/ads/", AdminAdsListCreateView.as_view()),
+    path("api/v1/admin/ads/<uuid:pk>/", AdminAdsDetailView.as_view()),
+
+    # Vertical Reels (short video uploads)
+    path("api/v1/reels/", ReelListCreateView.as_view()),
+    path("api/v1/reels/<uuid:pk>/", ReelDetailView.as_view()),
+    path("api/v1/reels/<uuid:pk>/stream/", ReelStreamView.as_view()),
+    path("api/v1/reels/<uuid:pk>/like/", ReelLikeToggleView.as_view()),
 ]

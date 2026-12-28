@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Bookmark, CheckCircle2, Flag, Heart, MessageCircle, Send, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
-import type { FeedPost } from "@/lib/types";
+import { SponsoredAdCard } from "@/components/SponsoredAdCard";
+import type { AdItem, FeedPost } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
 interface PostComment {
@@ -27,6 +28,7 @@ const FILTER_TYPES = [
 export default function FeedPage() {
   const { user } = useAuth();
   const [posts, setPosts] = useState<FeedPost[]>([]);
+  const [ads, setAds] = useState<AdItem[]>([]);
   const [filter, setFilter] = useState("all");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -50,8 +52,12 @@ export default function FeedPage() {
     setError("");
     try {
       const qs = filter === "saved" ? "?bookmarked=true" : filter !== "all" ? `?post_type=${filter}` : "";
-      const data = await apiRequest<FeedPost[] | { results: FeedPost[] }>(`/posts/${qs}`);
+      const [data, adList] = await Promise.all([
+        apiRequest<FeedPost[] | { results: FeedPost[] }>(`/posts/${qs}`),
+        apiRequest<AdItem[]>("/ads/?placement=feed_inline").catch(() => []),
+      ]);
       setPosts(unwrapList(data));
+      setAds(Array.isArray(adList) ? adList : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load feed.");
     } finally {
@@ -192,8 +198,9 @@ export default function FeedPage() {
           No posts yet. Publish the first update above to kick off the conversation!
         </div>
       ) : (
-        posts.map((p) => (
-          <article key={p.id} className="card">
+        posts.map((p, idx) => (
+          <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <article className="card">
             <div className="row-between" style={{ marginBottom: 10 }}>
               <div className="row">
                 <div className="avatar">{(p.author_name || "M").split(" ").map((s) => s[0]).join("").slice(0, 2)}</div>
@@ -253,6 +260,10 @@ export default function FeedPage() {
               </div>
             )}
           </article>
+            {((idx + 1) % 3 === 0 || (posts.length < 3 && idx === posts.length - 1)) && ads.length > 0 && (
+              <SponsoredAdCard placement="feed_inline" ad={ads[Math.floor(idx / 3) % ads.length]} />
+            )}
+          </div>
         ))
       )}
     </AppShell>

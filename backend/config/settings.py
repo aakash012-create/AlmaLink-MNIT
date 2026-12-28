@@ -63,6 +63,8 @@ INSTALLED_APPS = [
     "apps.knowledge",
     "apps.memories",
     "apps.moderation",
+    "apps.ads",
+    "apps.reels",
 ]
 
 MIDDLEWARE = [
@@ -220,6 +222,11 @@ EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "true").lower() in ("1", "true", "yes")
+
+# Direct Gmail API over HTTPS (sends from your own Gmail; works on Render Free port 443)
+GMAIL_CLIENT_ID = os.getenv("GMAIL_CLIENT_ID", "")
+GMAIL_CLIENT_SECRET = os.getenv("GMAIL_CLIENT_SECRET", "")
+GMAIL_REFRESH_TOKEN = os.getenv("GMAIL_REFRESH_TOKEN", "")
 
 # College email policy & Google OAuth (set in backend/.env for real Google Sign-In)
 COLLEGE_EMAIL_DOMAINS = [

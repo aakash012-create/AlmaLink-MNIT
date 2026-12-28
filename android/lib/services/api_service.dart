@@ -261,6 +261,92 @@ class ApiService {
     return results.cast<Map<String, dynamic>>();
   }
 
+  Future<Map<String, dynamic>> fetchMe() async {
+    final res = await _authedRequest('GET', '/auth/me/');
+    if (res.statusCode != 200) {
+      throw Exception('Failed to load account (${res.statusCode})');
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<String> resendOtp(String email) async {
+    final baseUrl = await getApiBaseUrl();
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl/auth/resend-otp/'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(<String, String>{
+            'email': email.trim().toLowerCase(),
+          }),
+        )
+        .timeout(_timeout);
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      return data['detail']?.toString() ??
+          'A fresh 6-digit OTP has been sent to your email.';
+    }
+    throw Exception(_extractErrorMessage(res, 'Could not send OTP'));
+  }
+
+  Future<String?> verifyEmailOtp(String email, String code) async {
+    final baseUrl = await getApiBaseUrl();
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl/auth/verify-email/'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(<String, String>{
+            'email': email.trim().toLowerCase(),
+            'code': code.trim(),
+          }),
+        )
+        .timeout(_timeout);
+    if (res.statusCode == 200) return null;
+    return _extractErrorMessage(res, 'Invalid or expired OTP code');
+  }
+
+  Future<Map<String, dynamic>> adminGetOtpOverview() async {
+    final res = await _authedRequest('GET', '/admin/otp/');
+    if (res.statusCode != 200) {
+      throw Exception(_extractErrorMessage(res, 'Owner access required'));
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<String> adminSendOtp(
+    String email, {
+    String purpose = 'verify_email',
+  }) async {
+    final res = await _authedRequest(
+      'POST',
+      '/admin/otp/send/',
+      body: <String, dynamic>{
+        'email': email.trim().toLowerCase(),
+        'purpose': purpose,
+      },
+    );
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      return data['detail']?.toString() ?? '6-digit OTP sent.';
+    }
+    throw Exception(_extractErrorMessage(res, 'Failed to send OTP'));
+  }
+
+  Future<String> adminVerifyOtp(String email, String code) async {
+    final res = await _authedRequest(
+      'POST',
+      '/admin/otp/verify/',
+      body: <String, dynamic>{
+        'email': email.trim().toLowerCase(),
+        'code': code.trim(),
+      },
+    );
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      return data['detail']?.toString() ?? 'Email verified.';
+    }
+    throw Exception(_extractErrorMessage(res, 'OTP verification failed'));
+  }
+
   Future<void> createPost({
     required String title,
     required String body,
@@ -278,6 +364,95 @@ class ApiService {
     );
     if (res.statusCode != 201) {
       throw Exception('Could not publish post (${res.statusCode})');
+    }
+  }
+
+  Future<Map<String, dynamic>> startConversation(String recipientId) async {
+    final res = await _authedRequest(
+      'POST',
+      '/conversations/',
+      body: <String, dynamic>{'recipient_id': recipientId},
+    );
+    if (res.statusCode != 200 && res.statusCode != 201) {
+      throw Exception(_extractErrorMessage(res, 'Could not start chat'));
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchMessages(String conversationId) async {
+    final res = await _authedRequest('GET', '/conversations/$conversationId/messages/');
+    if (res.statusCode != 200) {
+      throw Exception(_extractErrorMessage(res, 'Could not load messages'));
+    }
+    final decoded = jsonDecode(res.body);
+    if (decoded is List) return decoded.cast<Map<String, dynamic>>();
+    return <Map<String, dynamic>>[];
+  }
+
+  Future<Map<String, dynamic>> sendMessage(String conversationId, String body) async {
+    final res = await _authedRequest(
+      'POST',
+      '/conversations/$conversationId/messages/',
+      body: <String, dynamic>{'body': body.trim()},
+    );
+    if (res.statusCode != 201) {
+      throw Exception(_extractErrorMessage(res, 'Could not send message'));
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchActiveAds({String placement = 'mobile_banner'}) async {
+    try {
+      final res = await _authedRequest('GET', '/ads/?placement=$placement');
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body);
+      if (decoded is List) return decoded.cast<Map<String, dynamic>>();
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> trackAdImpression(String adId) async {
+    try {
+      await _authedRequest('POST', '/ads/$adId/impression/');
+    } catch (_) {}
+  }
+
+  Future<String?> trackAdClick(String adId) async {
+    try {
+      final res = await _authedRequest('POST', '/ads/$adId/click/');
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return data['target_url']?.toString();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> createReel({
+    required String videoUrl,
+    required String caption,
+    String campusSpot = '',
+  }) async {
+    final res = await _authedRequest(
+      'POST',
+      '/reels/',
+      body: <String, dynamic>{
+        'video_url': videoUrl.trim(),
+        'caption': caption.trim(),
+        'campus_spot': campusSpot.trim(),
+      },
+    );
+    if (res.statusCode != 201) {
+      throw Exception(_extractErrorMessage(res, 'Could not upload reel'));
+    }
+  }
+
+  Future<void> toggleReelLike(String reelId) async {
+    final res = await _authedRequest('POST', '/reels/$reelId/like/');
+    if (res.statusCode != 200) {
+      throw Exception(_extractErrorMessage(res, 'Could not toggle like'));
     }
   }
 }

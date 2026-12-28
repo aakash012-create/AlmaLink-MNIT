@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, MapPin } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, MapPin, MessageCircle } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
-import type { AlumniItem } from "@/lib/types";
+import type { AlumniItem, ConversationItem } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
 export default function AlumniPage() {
   const { user } = useAuth();
+  const router = useRouter();
   const [alumni, setAlumni] = useState<AlumniItem[]>([]);
   const [q, setQ] = useState("");
   const [company, setCompany] = useState("");
@@ -64,14 +66,26 @@ export default function AlumniPage() {
     }
   }
 
+  async function messageAlumni(userId: string) {
+    try {
+      const conv = await apiRequest<ConversationItem>("/conversations/", {
+        method: "POST",
+        body: JSON.stringify({ recipient_id: userId }),
+      });
+      router.push(`/messages?chat=${conv.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open chat.");
+    }
+  }
+
   return (
     <AppShell>
       <div className="hero-banner dark-art" style={{ minHeight: 176 }}>
         <img className="bg-art" src="/assets/03-web-modules/07-profile-cover-original-1200x280.svg" alt="Original heritage dusk skyline" />
         <div className="overlay-content">
-          <span className="pill" style={{ background: "rgba(217,167,96,0.25)", color: "#F1D39A" }}>Alumni Continuity</span>
-          <h2>Verified Alumni Network</h2>
-          <p>Graduating students transition seamlessly to Verified Alumni while keeping every connection, post, and mentorship record.</p>
+          <span className="pill" style={{ background: "rgba(217,167,96,0.25)", color: "#F1D39A" }}>Alumni Connect</span>
+          <h2>Chat With MNIT Alumni</h2>
+          <p>Graduating students transition to Verified Alumni while keeping every chat, post, and campus connection.</p>
         </div>
       </div>
 
@@ -118,9 +132,15 @@ export default function AlumniPage() {
               </div>
               {a.location && <div className="row muted" style={{ gap: 5, marginBottom: 8 }}><MapPin size={13} /> {a.location}</div>}
               {a.career_story && <p className="muted" style={{ margin: "0 0 10px" }}>{a.career_story}</p>}
-              <div className="row" style={{ flexWrap: "wrap" }}>
-                {a.open_to_mentor && <span className="pill">Open to Mentor</span>}
-                {a.open_to_refer && <span className="pill verified">Open to Refer</span>}
+              <div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
+                <div className="row" style={{ flexWrap: "wrap" }}>
+                  {a.open_to_refer && <span className="pill verified">Open to Refer</span>}
+                </div>
+                {user?.id !== a.user_id && (
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => messageAlumni(a.user_id)}>
+                    <MessageCircle size={13} /> Message
+                  </button>
+                )}
               </div>
             </div>
           ))}

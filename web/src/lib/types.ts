@@ -154,3 +154,29 @@ export interface MemoryItem {
   title: string;
   story: string;
 }
+
+export interface AdItem {
+  id: string;
+  sponsor_name: string;
+  title: string;
+  body: string;
+  image_url: string;
+  cta_label: string;
+  target_url: string;
+  placement: "all" | "feed_inline" | "chat_list" | "sidebar_rail" | "mobile_banner";
+  priority: number;
+}
+
+export interface ReelItem {
+  id: string;
+  author_id: string;
+  author_name: string;
+  author_department: string;
+  caption: string;
+  campus_spot: string;
+  video_url: string;
+  playback_url: string;
+  likes_count: number;
+  is_liked: boolean;
+  created_at: string;
+}

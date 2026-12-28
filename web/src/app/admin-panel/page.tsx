@@ -1,10 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ShieldCheck, UserCheck, Users } from "lucide-react";
+import { MailCheck, Megaphone, ShieldCheck, Trash2, UserCheck, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { apiRequest, unwrapList } from "@/services/api";
+
+interface EmailDeliveryStatus {
+  mode: string;
+  configured: boolean;
+  host: string;
+  port: number;
+  from_email: string;
+  user_set: boolean;
+}
 
 interface OverviewData {
   pending_approvals: number;
@@ -16,6 +25,18 @@ interface OverviewData {
   open_reports: number;
   college_email_domains: string[];
   google_oauth_enabled: boolean;
+  email_delivery?: EmailDeliveryStatus;
+}
+
+interface OtpCodeRow {
+  id: string;
+  user_email: string;
+  email_verified: boolean;
+  purpose: string;
+  used: boolean;
+  status: "active" | "used" | "expired";
+  expires_at: string;
+  created_at: string;
 }
 
 interface PendingUserRow {
@@ -52,6 +73,22 @@ interface ReportRow {
   status: string;
 }
 
+interface AdCampaignRow {
+  id: string;
+  sponsor_name: string;
+  title: string;
+  body: string;
+  image_url: string;
+  cta_label: string;
+  target_url: string;
+  placement: string;
+  is_active: boolean;
+  priority: number;
+  impressions: number;
+  clicks: number;
+  ctr_percent: number;
+}
+
 interface AuditRow {
   id: string;
   actor_email: string;
@@ -68,6 +105,18 @@ export default function AdminPanelPage() {
   const [approvalFilter, setApprovalFilter] = useState<"pending_approval" | "rejected" | "active" | "all">("pending_approval");
   const [pendingUsers, setPendingUsers] = useState<PendingUserRow[]>([]);
   const [decisionNote, setDecisionNote] = useState<Record<string, string>>({});
+  const [otpDelivery, setOtpDelivery] = useState<EmailDeliveryStatus | null>(null);
+  const [otpRows, setOtpRows] = useState<OtpCodeRow[]>([]);
+  const [otpSendEmail, setOtpSendEmail] = useState("");
+  const [otpPurpose, setOtpPurpose] = useState<"verify_email" | "password_reset">("verify_email");
+  const [otpVerifyEmail, setOtpVerifyEmail] = useState("");
+  const [otpVerifyCode, setOtpVerifyCode] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [ads, setAds] = useState<AdCampaignRow[]>([]);
+  const [adForm, setAdForm] = useState({
+    sponsor_name: "", title: "", body: "", image_url: "",
+    cta_label: "Learn More", target_url: "", placement: "all", priority: "1",
+  });
   const [queue, setQueue] = useState<VerificationRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [logs, setLogs] = useState<AuditRow[]>([]);
@@ -90,12 +139,21 @@ export default function AdminPanelPage() {
       setLogs(unwrapList(aRes));
 
       if (isOwner) {
-        const pRes = await apiRequest<PendingUserRow[] | { results: PendingUserRow[] }>(
-          `/admin/pending-users/?status=${approvalFilter}`
-        );
+        const [pRes, otpRes, adsRes] = await Promise.all([
+          apiRequest<PendingUserRow[] | { results: PendingUserRow[] }>(
+            `/admin/pending-users/?status=${approvalFilter}`
+          ),
+          apiRequest<{ email_delivery: EmailDeliveryStatus; recent_codes: OtpCodeRow[] }>("/admin/otp/"),
+          apiRequest<AdCampaignRow[] | { results: AdCampaignRow[] }>("/admin/ads/"),
+        ]);
         setPendingUsers(unwrapList(pRes));
+        setOtpDelivery(otpRes.email_delivery);
+        setOtpRows(otpRes.recent_codes);
+        setAds(unwrapList(adsRes));
       } else {
         setPendingUsers([]);
+        setOtpRows([]);
+        setAds([]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "App owner or moderator role required.");
@@ -116,6 +174,97 @@ export default function AdminPanelPage() {
       load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update account status.");
+    }
+  }
+
+  async function sendOtp(email: string, purpose: "verify_email" | "password_reset" = "verify_email") {
+    setOtpBusy(true);
+    setStatusMsg("");
+    setError("");
+    try {
+      const res = await apiRequest<{ detail: string }>("/admin/otp/send/", {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim().toLowerCase(), purpose }),
+      });
+      setStatusMsg(res.detail);
+      setOtpVerifyEmail(email.trim().toLowerCase());
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send OTP email.");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
+
+  async function verifyOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setOtpBusy(true);
+    setStatusMsg("");
+    setError("");
+    try {
+      const res = await apiRequest<{ detail: string }>("/admin/otp/verify/", {
+        method: "POST",
+        body: JSON.stringify({
+          email: otpVerifyEmail.trim().toLowerCase(),
+          code: otpVerifyCode.trim(),
+        }),
+      });
+      setStatusMsg(res.detail);
+      setOtpVerifyCode("");
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid or expired OTP code.");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
+
+  async function createAdCampaign(e: React.FormEvent) {
+    e.preventDefault();
+    setStatusMsg("");
+    setError("");
+    try {
+      await apiRequest("/admin/ads/", {
+        method: "POST",
+        body: JSON.stringify({
+          sponsor_name: adForm.sponsor_name.trim(),
+          title: adForm.title.trim(),
+          body: adForm.body.trim(),
+          image_url: adForm.image_url.trim(),
+          cta_label: adForm.cta_label.trim() || "Learn More",
+          target_url: adForm.target_url.trim(),
+          placement: adForm.placement,
+          priority: Number(adForm.priority) || 0,
+          is_active: true,
+        }),
+      });
+      setAdForm({ sponsor_name: "", title: "", body: "", image_url: "", cta_label: "Learn More", target_url: "", placement: "all", priority: "1" });
+      setStatusMsg("Sponsored ad campaign published.");
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create ad campaign.");
+    }
+  }
+
+  async function toggleAdActive(ad: AdCampaignRow) {
+    try {
+      await apiRequest(`/admin/ads/${ad.id}/`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: !ad.is_active }),
+      });
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update ad.");
+    }
+  }
+
+  async function deleteAd(id: string) {
+    try {
+      await apiRequest(`/admin/ads/${id}/`, { method: "DELETE" });
+      setStatusMsg("Ad campaign deleted.");
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete ad.");
     }
   }
 
@@ -143,9 +292,9 @@ export default function AdminPanelPage() {
         <img className="bg-art" src="/assets/03-web-modules/08-admin-trust-banner-1200x240.svg" alt="Amer Fort ramparts" />
         <div className="overlay-content">
           <span className="pill" style={{ background: "rgba(217,167,96,0.25)", color: "#F1D39A" }}>Owner &amp; Trust Dashboard</span>
-          <h2>Access Approvals, Verification &amp; Audit Logs</h2>
+          <h2>Access Approvals, Email OTP &amp; Audit Logs</h2>
           <p>
-            Approve non-college email requests, verify students &amp; alumni, review reports, and inspect immutable audit logs.
+            Approve non-college requests, send &amp; verify 6-digit email OTPs, verify students &amp; alumni, and inspect audit logs.
           </p>
         </div>
       </div>
@@ -182,16 +331,30 @@ export default function AdminPanelPage() {
               Allowed college domains:{" "}
               <strong>{overview.college_email_domains.map((d) => `@${d}`).join(", ")}</strong>
             </div>
-            <span
-              className="pill"
-              style={
-                overview.google_oauth_enabled
-                  ? { background: "#ECFDF5", color: "#065F46" }
-                  : { background: "#FEF3C7", color: "#92400E" }
-              }
-            >
-              Google Sign-In: {overview.google_oauth_enabled ? "Configured" : "Not configured yet"}
-            </span>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <span
+                className="pill"
+                style={
+                  overview.google_oauth_enabled
+                    ? { background: "#ECFDF5", color: "#065F46" }
+                    : { background: "#FEF3C7", color: "#92400E" }
+                }
+              >
+                Google Sign-In: {overview.google_oauth_enabled ? "Configured" : "Not configured"}
+              </span>
+              {overview.email_delivery && (
+                <span
+                  className="pill"
+                  style={
+                    overview.email_delivery.configured
+                      ? { background: "#ECFDF5", color: "#065F46" }
+                      : { background: "#FEF3C7", color: "#92400E" }
+                  }
+                >
+                  Email OTP: {overview.email_delivery.configured ? `${overview.email_delivery.mode === "gmail_api" ? "Gmail API" : "SMTP"} (${overview.email_delivery.from_email || overview.email_delivery.host})` : `Not live (${overview.email_delivery.mode})`}
+                </span>
+              )}
+            </div>
           </div>
         </>
       )}
@@ -243,6 +406,9 @@ export default function AdminPanelPage() {
                     </span>
                     <span className="pill" style={{ fontSize: 11 }}>{u.auth_provider}</span>
                     <span className="pill" style={{ fontSize: 11 }}>{u.account_status}</span>
+                    <span className="pill" style={{ fontSize: 11, background: u.email_verified ? "#ECFDF5" : "#FEF3C7", color: u.email_verified ? "#065F46" : "#92400E" }}>
+                      {u.email_verified ? "Email verified" : "Unverified"}
+                    </span>
                   </div>
                   <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
                     {u.email} · {u.role}
@@ -263,6 +429,11 @@ export default function AdminPanelPage() {
                     value={decisionNote[u.id] || ""}
                     onChange={(e) => setDecisionNote({ ...decisionNote, [u.id]: e.target.value })}
                   />
+                  {!u.email_verified && (
+                    <button type="button" className="btn btn-sm" disabled={otpBusy} onClick={() => sendOtp(u.email)}>
+                      Send OTP
+                    </button>
+                  )}
                   {u.account_status !== "active" && (
                     <button type="button" className="btn btn-primary btn-sm" onClick={() => decideAccount(u.id, "approve")}>
                       Approve
@@ -277,6 +448,186 @@ export default function AdminPanelPage() {
               </div>
             </div>
           ))
+        )}
+      </div>
+
+      <div className="card">
+        <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+          <MailCheck size={18} color="var(--primary)" />
+          <strong>Email OTP Verification System (6-Digit Auto Generator)</strong>
+        </div>
+
+        {!isOwner ? (
+          <p className="muted" style={{ margin: 0 }}>
+            Only the app owner (<code>admin</code> / superuser) can send or inspect email OTP activity.
+          </p>
+        ) : (
+          <>
+            {otpDelivery && !otpDelivery.configured && (
+              <div style={{ background: "#FEF3C7", color: "#92400E", padding: 12, borderRadius: 10, fontSize: 12.5, lineHeight: 1.45, marginBottom: 14 }}>
+                <strong>Email sending is not live yet (mode: {otpDelivery.mode}).</strong> Random 6-digit OTPs are generated and saved,
+                but Render Free blocks SMTP ports 25/465/587. To send directly from your own Gmail over HTTPS (port 443), run{" "}
+                <code>python backend/get_gmail_token.py</code> on your PC and add these 4 variables in Render → Environment:
+                <div style={{ marginTop: 6, fontFamily: "monospace", fontSize: 12 }}>
+                  GMAIL_CLIENT_ID · GMAIL_CLIENT_SECRET · GMAIL_REFRESH_TOKEN · DEFAULT_FROM_EMAIL
+                </div>
+              </div>
+            )}
+
+            <div className="grid-2" style={{ gap: 14, marginBottom: 14 }}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  sendOtp(otpSendEmail, otpPurpose);
+                }}
+                style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}
+              >
+                <strong style={{ fontSize: 13.5 }}>1. Generate &amp; Send 6-Digit OTP</strong>
+                <input
+                  className="input"
+                  type="email"
+                  required
+                  placeholder="User email (e.g. student@mnit.ac.in)"
+                  value={otpSendEmail}
+                  onChange={(e) => setOtpSendEmail(e.target.value)}
+                />
+                <select
+                  className="select"
+                  value={otpPurpose}
+                  onChange={(e) => setOtpPurpose(e.target.value as "verify_email" | "password_reset")}
+                >
+                  <option value="verify_email">Email Verification OTP</option>
+                  <option value="password_reset">Password Reset OTP</option>
+                </select>
+                <button type="submit" disabled={otpBusy} className="btn btn-primary btn-sm">
+                  {otpBusy ? "Sending..." : "Generate & Send 6-Digit OTP"}
+                </button>
+              </form>
+
+              <form
+                onSubmit={verifyOtp}
+                style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}
+              >
+                <strong style={{ fontSize: 13.5 }}>2. Verify 6-Digit OTP Code</strong>
+                <input
+                  className="input"
+                  type="email"
+                  required
+                  placeholder="User email"
+                  value={otpVerifyEmail}
+                  onChange={(e) => setOtpVerifyEmail(e.target.value)}
+                />
+                <input
+                  className="input"
+                  required
+                  maxLength={6}
+                  minLength={6}
+                  pattern="[0-9]{6}"
+                  placeholder="6-digit OTP code"
+                  value={otpVerifyCode}
+                  onChange={(e) => setOtpVerifyCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                />
+                <button type="submit" disabled={otpBusy} className="btn btn-primary btn-sm">
+                  {otpBusy ? "Verifying..." : "Verify OTP Code"}
+                </button>
+              </form>
+            </div>
+
+            <strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Recent OTP Requests (Codes hidden for security)</strong>
+            {otpRows.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>No OTP codes have been requested yet.</p>
+            ) : (
+              otpRows.map((row) => (
+                <div key={row.id} className="row-between muted" style={{ padding: "7px 0", borderTop: "1px solid var(--border)", flexWrap: "wrap", gap: 6, fontSize: 12.5 }}>
+                  <span>
+                    <strong style={{ color: "var(--text)" }}>{row.user_email}</strong> · {row.purpose}
+                    {" "}
+                    <span
+                      className="pill"
+                      style={{
+                        fontSize: 10.5,
+                        background: row.status === "active" ? "#DBEAFE" : row.status === "used" ? "#ECFDF5" : "#F3F4F6",
+                        color: row.status === "active" ? "#1E40AF" : row.status === "used" ? "#065F46" : "#6B7280",
+                      }}
+                    >
+                      {row.status}
+                    </span>
+                  </span>
+                  <span>
+                    Created {new Date(row.created_at).toLocaleString()} · Expires {new Date(row.expires_at).toLocaleTimeString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+          <Megaphone size={18} color="var(--primary)" />
+          <strong>Sponsored Ads Manager (Feed, Reels, Chats &amp; Right Rail)</strong>
+        </div>
+
+        {!isOwner ? (
+          <p className="muted" style={{ margin: 0 }}>
+            Only the app owner (<code>admin</code> / superuser) can create or manage sponsored ads.
+          </p>
+        ) : (
+          <>
+            <form onSubmit={createAdCampaign} style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
+              <div className="grid-2">
+                <input className="input" required placeholder="Sponsor / Brand name" value={adForm.sponsor_name} onChange={(e) => setAdForm({ ...adForm, sponsor_name: e.target.value })} />
+                <input className="input" required placeholder="Headline (e.g. 20% Off Student Laptop Care)" value={adForm.title} onChange={(e) => setAdForm({ ...adForm, title: e.target.value })} />
+              </div>
+              <textarea className="textarea" rows={2} placeholder="Short ad description..." value={adForm.body} onChange={(e) => setAdForm({ ...adForm, body: e.target.value })} />
+              <div className="grid-3">
+                <input className="input" type="url" required placeholder="Target URL (https://...)" value={adForm.target_url} onChange={(e) => setAdForm({ ...adForm, target_url: e.target.value })} />
+                <input className="input" type="url" placeholder="Banner Image URL (optional https://...)" value={adForm.image_url} onChange={(e) => setAdForm({ ...adForm, image_url: e.target.value })} />
+                <input className="input" placeholder="Button label (Learn More)" value={adForm.cta_label} onChange={(e) => setAdForm({ ...adForm, cta_label: e.target.value })} />
+              </div>
+              <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+                <select className="select" style={{ width: 240 }} value={adForm.placement} onChange={(e) => setAdForm({ ...adForm, placement: e.target.value })}>
+                  <option value="all">All Placements</option>
+                  <option value="feed_inline">Campus Feed &amp; Reels Inline</option>
+                  <option value="chat_list">Chats List Footer</option>
+                  <option value="sidebar_rail">Desktop Right Rail</option>
+                  <option value="mobile_banner">Android Banner</option>
+                </select>
+                <input className="input" type="number" style={{ width: 110 }} placeholder="Priority" value={adForm.priority} onChange={(e) => setAdForm({ ...adForm, priority: e.target.value })} />
+                <button type="submit" className="btn btn-primary btn-sm">Publish Ad Campaign</button>
+              </div>
+            </form>
+
+            {ads.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>No ad campaigns created yet — ad slots stay hidden until you publish one.</p>
+            ) : (
+              ads.map((ad) => (
+                <div key={ad.id} className="row-between" style={{ padding: "10px 0", borderTop: "1px solid var(--border)", flexWrap: "wrap", gap: 8 }}>
+                  <div>
+                    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                      <strong>{ad.sponsor_name} — {ad.title}</strong>
+                      <span className="pill" style={{ fontSize: 10.5 }}>{ad.placement}</span>
+                      <span className="pill" style={{ fontSize: 10.5, background: ad.is_active ? "#ECFDF5" : "#F3F4F6", color: ad.is_active ? "#065F46" : "#6B7280" }}>
+                        {ad.is_active ? "Active" : "Paused"}
+                      </span>
+                    </div>
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      Impressions: <strong>{ad.impressions}</strong> · Clicks: <strong>{ad.clicks}</strong> · CTR: <strong>{ad.ctr_percent}%</strong>
+                    </div>
+                  </div>
+                  <div className="row" style={{ gap: 6 }}>
+                    <button type="button" className="btn btn-sm" onClick={() => toggleAdActive(ad)}>
+                      {ad.is_active ? "Pause" : "Activate"}
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => deleteAd(ad.id)}>
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </>
         )}
       </div>
 

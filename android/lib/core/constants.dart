@@ -8,6 +8,10 @@ class AppConstants {
     'WS_BASE_URL',
     defaultValue: 'ws://10.0.2.2:8000/ws/chat',
   );
+  static const String googleWebClientId = String.fromEnvironment(
+    'GOOGLE_WEB_CLIENT_ID',
+    defaultValue: '',
+  );
   static const String disclaimer =
       'Independent student-built concept · Not officially affiliated with MNIT Jaipur without written authorization.';
 }

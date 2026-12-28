@@ -1,23 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Send } from "lucide-react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { MessageSquarePlus, Search, Send } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { ChatMessage, ConversationItem, MemberProfile } from "@/lib/types";
 import { apiRequest, unwrapList, wsChatUrl } from "@/services/api";
 
-export default function MessagesPage() {
+function ChatsContent() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const initialChatId = searchParams.get("chat");
+
   const [convs, setConvs] = useState<ConversationItem[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
-  const [recipientId, setRecipientId] = useState("");
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [chatSearch, setChatSearch] = useState("");
+  const [showNewChat, setShowNewChat] = useState(false);
+  const [contactSearch, setContactSearch] = useState("");
+  const [activeId, setActiveId] = useState<string | null>(initialChatId);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [wsLive, setWsLive] = useState(false);
   const [error, setError] = useState("");
   const wsRef = useRef<WebSocket | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
 
   const loadConvs = useCallback(async () => {
     if (!user) return;
@@ -29,11 +37,11 @@ export default function MessagesPage() {
       const list = unwrapList(cRes);
       setConvs(list);
       setMembers(unwrapList(uRes).filter((m) => m.user_id !== user.id));
-      if (!activeId && list.length > 0) setActiveId(list[0].id);
+      setActiveId((prev) => prev || initialChatId || (list.length > 0 ? list[0].id : null));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load conversations.");
+      setError(err instanceof Error ? err.message : "Could not load chats.");
     }
-  }, [user, activeId]);
+  }, [user, initialChatId]);
 
   useEffect(() => { loadConvs(); }, [loadConvs]);
 
@@ -44,7 +52,6 @@ export default function MessagesPage() {
       .then((data) => { if (alive) setMessages(data); })
       .catch((err) => { if (alive) setError(err instanceof Error ? err.message : "Could not load messages."); });
 
-    // Open authenticated WebSocket if ASGI server is running
     try {
       const ws = new WebSocket(wsChatUrl(activeId));
       wsRef.current = ws;
@@ -69,18 +76,22 @@ export default function MessagesPage() {
     }
   }, [user, activeId]);
 
-  async function startConversation() {
-    if (!recipientId) return;
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
+
+  async function startChatWith(recipientId: string) {
+    setError("");
     try {
       const created = await apiRequest<ConversationItem>("/conversations/", {
         method: "POST",
         body: JSON.stringify({ recipient_id: recipientId }),
       });
-      setRecipientId("");
+      setShowNewChat(false);
       setActiveId(created.id);
       loadConvs();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start conversation.");
+      setError(err instanceof Error ? err.message : "Could not start chat.");
     }
   }
 
@@ -108,66 +119,195 @@ export default function MessagesPage() {
         body: JSON.stringify({ body: text }),
       });
       setMessages((prev) => [...prev, saved]);
+      loadConvs();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send message.");
     }
   }
 
+  const activeConv = convs.find((c) => c.id === activeId) || null;
+  const activePeer = activeConv?.members.find((m) => m.user_id !== user?.id) || null;
+  const activeMyMember = activeConv?.members.find((m) => m.user_id === user?.id) || null;
+
+  const filteredConvs = convs.filter((c) => {
+    if (!chatSearch.trim()) return true;
+    const peer = c.members.find((m) => m.user_id !== user?.id);
+    const term = chatSearch.toLowerCase();
+    return (
+      (peer?.display_name || "").toLowerCase().includes(term) ||
+      (c.last_message?.body || "").toLowerCase().includes(term)
+    );
+  });
+
+  const filteredMembers = members.filter((m) => {
+    if (!contactSearch.trim()) return true;
+    const term = contactSearch.toLowerCase();
+    return (
+      m.display_name.toLowerCase().includes(term) ||
+      (m.department || "").toLowerCase().includes(term) ||
+      (m.academic_status || "").toLowerCase().includes(term)
+    );
+  });
+
   return (
     <AppShell>
-      <div className="hero-banner">
-        <img className="bg-art" src="/assets/01-mobile-app/09-messages-annapurna-courtyard-390x844.svg" alt="Annapurna Courtyard" />
-        <div className="overlay-content">
-          <span className="pill">{wsLive ? "WebSocket Live" : "REST Connected"} · Anti-IDOR</span>
-          <h2>Messages &amp; Requests</h2>
-          <p>Private conversations backed by server-verified membership (<code>/ws/chat/&#123;conversation_id&#125;/</code>).</p>
-        </div>
-      </div>
-
-      <div className="card row">
-        <select className="select" value={recipientId} onChange={(e) => setRecipientId(e.target.value)}>
-          <option value="">Start new conversation with a member...</option>
-          {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.display_name} ({m.department || m.academic_status})</option>)}
-        </select>
-        <button type="button" className="btn btn-primary btn-sm" onClick={startConversation} disabled={!recipientId}>Start</button>
-      </div>
-
       {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
 
-      <div className="card grid-2" style={{ gridTemplateColumns: "230px minmax(0, 1fr)", minHeight: 380 }}>
-        <div style={{ borderRight: "1px solid var(--border)", paddingRight: 12 }}>
-          {convs.length === 0 ? (
-            <div className="muted">No conversations yet.</div>
-          ) : (
-            convs.map((c) => {
-              const peer = c.members.find((m) => m.user_id !== user?.id);
-              const myMember = c.members.find((m) => m.user_id === user?.id);
-              return (
-                <div key={c.id} style={{ marginBottom: 6 }}>
+      <div
+        className="card"
+        style={{
+          padding: 0,
+          overflow: "hidden",
+          display: "grid",
+          gridTemplateColumns: "minmax(250px, 310px) minmax(0, 1fr)",
+          minHeight: 580,
+        }}
+      >
+        {/* Left WhatsApp-style Chats & Contacts Pane */}
+        <div style={{ borderRight: "1px solid var(--border)", display: "flex", flexDirection: "column", background: "var(--bg-soft)" }}>
+          <div style={{ padding: "14px 14px 10px", background: "var(--card)", borderBottom: "1px solid var(--border)" }}>
+            <div className="row-between" style={{ marginBottom: 10 }}>
+              <div>
+                <strong style={{ fontSize: 17 }}>MNIT Chats</strong>
+                <div className="muted" style={{ fontSize: 11 }}>Students &amp; Alumni · {wsLive ? "Live" : "Connected"}</div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setShowNewChat((v) => !v)}
+                title="Start a new chat"
+              >
+                <MessageSquarePlus size={14} /> {showNewChat ? "Back" : "New"}
+              </button>
+            </div>
+            <div className="row" style={{ gap: 6, background: "var(--bg-soft)", padding: "6px 10px", borderRadius: 999 }}>
+              <Search size={14} color="var(--muted)" />
+              <input
+                style={{ border: 0, background: "transparent", outline: "none", width: "100%", fontSize: 12.5, color: "var(--ink)" }}
+                placeholder={showNewChat ? "Search students or alumni..." : "Search chats..."}
+                value={showNewChat ? contactSearch : chatSearch}
+                onChange={(e) => (showNewChat ? setContactSearch(e.target.value) : setChatSearch(e.target.value))}
+              />
+            </div>
+          </div>
+
+          <div style={{ flex: 1, overflowY: "auto", padding: 8 }}>
+            {showNewChat ? (
+              filteredMembers.length === 0 ? (
+                <div className="muted" style={{ padding: 14, textAlign: "center" }}>No students or alumni found yet.</div>
+              ) : (
+                filteredMembers.map((m) => (
                   <button
+                    key={m.user_id}
                     type="button"
-                    onClick={() => setActiveId(c.id)}
-                    className={`nav-item${activeId === c.id ? " active" : ""}`}
-                    style={{ width: "100%", textAlign: "left", border: 0, background: activeId === c.id ? undefined : "transparent", cursor: "pointer", flexDirection: "column", alignItems: "flex-start", gap: 2 }}
+                    onClick={() => startChatWith(m.user_id)}
+                    style={{
+                      width: "100%", textAlign: "left", border: 0, background: "transparent",
+                      padding: "9px 10px", borderRadius: 10, cursor: "pointer", display: "flex", gap: 10, alignItems: "center",
+                    }}
                   >
-                    <strong style={{ fontSize: 13 }}>{peer?.display_name || "Member"}</strong>
-                    {c.is_request && <span className="pill pending">Message Request</span>}
+                    <div className="avatar">{(m.display_name || "M").slice(0, 2).toUpperCase()}</div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 700, fontSize: 13.5, color: "var(--ink)" }}>{m.display_name}</div>
+                      <div className="muted" style={{ fontSize: 11.5 }}>{m.department || "MNIT Jaipur"} · {m.role}</div>
+                    </div>
                   </button>
-                  {myMember && !myMember.accepted && (
-                    <button type="button" className="btn btn-primary btn-sm" style={{ marginTop: 4 }} onClick={() => acceptRequest(c.id)}>Accept</button>
-                  )}
-                </div>
-              );
-            })
-          )}
+                ))
+              )
+            ) : filteredConvs.length === 0 ? (
+              <div className="muted" style={{ padding: 16, textAlign: "center", fontSize: 13 }}>
+                No chats yet. Click <strong>New</strong> above to message any MNIT student or alumni.
+              </div>
+            ) : (
+              filteredConvs.map((c) => {
+                const peer = c.members.find((m) => m.user_id !== user?.id);
+                const myMember = c.members.find((m) => m.user_id === user?.id);
+                const active = activeId === c.id;
+                return (
+                  <div key={c.id} style={{ marginBottom: 4 }}>
+                    <button
+                      type="button"
+                      onClick={() => setActiveId(c.id)}
+                      style={{
+                        width: "100%", textAlign: "left", border: 0, cursor: "pointer",
+                        padding: "10px", borderRadius: 10, display: "flex", gap: 10, alignItems: "center",
+                        background: active ? "rgba(184,92,67,0.14)" : "transparent",
+                      }}
+                    >
+                      <div className="avatar">{(peer?.display_name || "M").slice(0, 2).toUpperCase()}</div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="row-between">
+                          <strong style={{ fontSize: 13.5, color: "var(--ink)" }}>{peer?.display_name || "Member"}</strong>
+                          {c.last_message && (
+                            <span className="muted" style={{ fontSize: 10 }}>
+                              {new Date(c.last_message.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                          )}
+                        </div>
+                        <div className="muted" style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {c.last_message?.body || (c.is_request ? "Message request" : "Start chatting...")}
+                        </div>
+                      </div>
+                    </button>
+                    {myMember && !myMember.accepted && (
+                      <button type="button" className="btn btn-primary btn-sm" style={{ margin: "2px 0 6px 52px" }} onClick={() => acceptRequest(c.id)}>
+                        Accept Chat
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div style={{ padding: 8, borderTop: "1px solid var(--border)" }}>
+            <SponsoredAdCard placement="chat_list" compact />
+          </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 12 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflowY: "auto" }}>
+        {/* Right WhatsApp-style Conversation Window */}
+        <div style={{ display: "flex", flexDirection: "column", background: "var(--card)" }}>
+          <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--card)" }}>
+            {activePeer ? (
+              <div className="row" style={{ gap: 10 }}>
+                <div className="avatar">{(activePeer.display_name || "M").slice(0, 2).toUpperCase()}</div>
+                <div>
+                  <strong style={{ fontSize: 15 }}>{activePeer.display_name}</strong>
+                  <div className="muted" style={{ fontSize: 11.5 }}>
+                    {activeConv?.is_request ? "Pending chat request" : wsLive ? "Real-time chat connected" : "MNIT Jaipur Network"}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <strong className="muted">Select a chat or click New to message a student or alumni</strong>
+            )}
+            {activeMyMember && !activeMyMember.accepted && activeConv && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => acceptRequest(activeConv.id)}>
+                Accept Request
+              </button>
+            )}
+          </div>
+
+          <div
+            style={{
+              flex: 1,
+              overflowY: "auto",
+              padding: 16,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              backgroundImage: "linear-gradient(rgba(250,243,234,0.88), rgba(250,243,234,0.92)), url('/assets/01-mobile-app/09-messages-annapurna-courtyard-390x844.svg')",
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }}
+          >
             {!activeId ? (
-              <div className="muted">Select or start a conversation.</div>
+              <div className="muted" style={{ margin: "auto", textAlign: "center", maxWidth: 320 }}>
+                <strong style={{ display: "block", marginBottom: 6, color: "var(--ink)", fontSize: 16 }}>Welcome to AlmaLink MNIT Chats</strong>
+                Talk directly with MNIT students and verified alumni in real time.
+              </div>
             ) : messages.length === 0 ? (
-              <div className="muted">No messages yet. Say hello!</div>
+              <div className="muted" style={{ margin: "auto" }}>No messages yet. Say hello!</div>
             ) : (
               messages.map((m) => {
                 const mine = m.sender_id === user?.id;
@@ -176,24 +316,49 @@ export default function MessagesPage() {
                     key={m.id}
                     style={{
                       alignSelf: mine ? "flex-end" : "flex-start",
-                      maxWidth: "82%", padding: "9px 13px", borderRadius: 12,
-                      background: mine ? "var(--primary)" : "var(--bg-soft)",
-                      color: mine ? "#fff" : "var(--ink)", fontSize: 13.5,
+                      maxWidth: "74%",
+                      padding: "8px 12px",
+                      borderRadius: mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
+                      background: mine ? "var(--primary)" : "#FFFFFF",
+                      color: mine ? "#FFFFFF" : "#1F2937",
+                      border: mine ? "none" : "1px solid var(--border)",
+                      fontSize: 13.5,
+                      boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
                     }}
                   >
-                    <div>{m.body}</div>
-                    <div style={{ fontSize: 10.5, opacity: 0.72, marginTop: 3 }}>{m.sender_name} · {new Date(m.created_at).toLocaleTimeString()}</div>
+                    <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.body}</div>
+                    <div style={{ fontSize: 10, opacity: 0.72, marginTop: 3, textAlign: "right" }}>
+                      {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </div>
                   </div>
                 );
               })
             )}
+            <div ref={endRef} />
           </div>
-          <form onSubmit={sendMsg} className="row">
-            <input className="input" disabled={!activeId} placeholder="Write a message..." value={draft} onChange={(e) => setDraft(e.target.value)} />
-            <button type="submit" disabled={!activeId} className="btn btn-primary"><Send size={14} /></button>
+
+          <form onSubmit={sendMsg} className="row" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--card)" }}>
+            <input
+              className="input"
+              disabled={!activeId}
+              placeholder={activeId ? "Type a message..." : "Choose a chat first..."}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button type="submit" disabled={!activeId || !draft.trim()} className="btn btn-primary" aria-label="Send message">
+              <Send size={15} />
+            </button>
           </form>
         </div>
       </div>
     </AppShell>
+  );
+}
+
+export default function MessagesPage() {
+  return (
+    <Suspense fallback={<AppShell><div className="card muted">Loading chats...</div></AppShell>}>
+      <ChatsContent />
+    </Suspense>
   );
 }

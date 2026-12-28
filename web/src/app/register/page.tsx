@@ -81,6 +81,23 @@ export default function RegisterPage() {
     router.push("/onboarding");
   }
 
+  async function handleResendOtp() {
+    setLoading(true);
+    setError("");
+    setMsg("");
+    try {
+      const res = await apiRequest<{ detail: string }>("/auth/resend-otp/", {
+        method: "POST",
+        body: JSON.stringify({ email: form.email.trim().toLowerCase() }),
+      });
+      setMsg(res.detail || "A fresh 6-digit OTP has been sent to your email.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resend OTP.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function submitVerify(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -163,8 +180,18 @@ export default function RegisterPage() {
         {step === "verify" && (
           <form onSubmit={submitVerify} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {msg && <div className="pill verified">{msg}</div>}
-            <input className="input" placeholder="Enter 6-digit email verification code" maxLength={6} required value={otpCode} onChange={(e) => setOtpCode(e.target.value)} />
+            <input
+              className="input"
+              placeholder="Enter 6-digit email verification code"
+              maxLength={6}
+              minLength={6}
+              pattern="[0-9]{6}"
+              required
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            />
             <button type="submit" disabled={loading} className="btn btn-primary">{loading ? "Verifying..." : "Verify & Continue Onboarding"}</button>
+            <button type="button" disabled={loading} className="btn btn-sm" onClick={handleResendOtp}>Resend 6-digit OTP</button>
             <button type="button" className="btn btn-sm" onClick={() => router.push("/onboarding")}>Verify later &amp; complete profile</button>
           </form>
         )}

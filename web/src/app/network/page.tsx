@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Ban, CheckCircle2, UserPlus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Ban, CheckCircle2, MessageCircle, UserPlus } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
-import type { MemberProfile } from "@/lib/types";
+import type { ConversationItem, MemberProfile } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
 interface ConnRow {
@@ -18,6 +19,7 @@ interface ConnRow {
 
 export default function NetworkPage() {
   const { user } = useAuth();
+  const router = useRouter();
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [connections, setConnections] = useState<ConnRow[]>([]);
   const [q, setQ] = useState("");
@@ -66,6 +68,18 @@ export default function NetworkPage() {
       loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Action failed.");
+    }
+  }
+
+  async function messageMember(userId: string) {
+    try {
+      const conv = await apiRequest<ConversationItem>("/conversations/", {
+        method: "POST",
+        body: JSON.stringify({ recipient_id: userId }),
+      });
+      router.push(`/messages?chat=${conv.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open chat.");
     }
   }
 
@@ -152,10 +166,15 @@ export default function NetworkPage() {
                   {m.skills.map((s) => <span key={s} className="pill tag">{s}</span>)}
                 </div>
               )}
-              <div className="row-between">
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => sendConnect(m.user_id)}>
-                  <UserPlus size={14} /> Connect
-                </button>
+              <div className="row-between" style={{ flexWrap: "wrap", gap: 6 }}>
+                <div className="row" style={{ gap: 6 }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => messageMember(m.user_id)}>
+                    <MessageCircle size={13} /> Message
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => sendConnect(m.user_id)}>
+                    <UserPlus size={14} /> Connect
+                  </button>
+                </div>
                 <button type="button" className="btn btn-sm" onClick={() => blockUser(m.user_id)}>
                   <Ban size={13} /> Block
                 </button>

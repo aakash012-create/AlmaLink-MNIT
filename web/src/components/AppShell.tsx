@@ -4,20 +4,21 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Bell, Briefcase, Calendar, Compass, GraduationCap, Home, LayoutGrid,
+  Bell, Briefcase, Calendar, Compass, Film, Home, LayoutGrid,
   LogOut, MessageSquare, Moon, Palette, Search, Settings, ShieldCheck, Sun, User, Users,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
+import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { CampusEvent, MemberProfile, OpportunityItem, ThemeMode } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
 const NAV_ITEMS = [
-  { href: "/feed", label: "Home Feed", icon: Home },
-  { href: "/network", label: "Network & Hostels", icon: Users },
-  { href: "/mentorship", label: "Mentorship", icon: GraduationCap },
+  { href: "/messages", label: "Chats", icon: MessageSquare },
+  { href: "/reels", label: "Reels", icon: Film },
+  { href: "/feed", label: "Campus Feed", icon: Home },
   { href: "/alumni", label: "Alumni", icon: Compass },
+  { href: "/network", label: "Students", icon: Users },
   { href: "/opportunities", label: "Opportunities", icon: Briefcase },
-  { href: "/messages", label: "Messages", icon: MessageSquare },
   { href: "/events", label: "Events (OAT)", icon: Calendar },
   { href: "/groups", label: "Campus Modules", icon: LayoutGrid },
   { href: "/profile", label: "Profile", icon: User },
@@ -26,11 +27,11 @@ const NAV_ITEMS = [
 ];
 
 const MOBILE_NAV = [
-  { href: "/feed", label: "Home", icon: Home },
-  { href: "/network", label: "Network", icon: Users },
-  { href: "/messages", label: "Messages", icon: MessageSquare },
-  { href: "/groups", label: "Explore", icon: LayoutGrid },
-  { href: "/profile", label: "Profile", icon: User },
+  { href: "/messages", label: "Chats", icon: MessageSquare },
+  { href: "/reels", label: "Reels", icon: Film },
+  { href: "/alumni", label: "Alumni", icon: Compass },
+  { href: "/network", label: "Students", icon: Users },
+  { href: "/feed", label: "Feed", icon: Home },
 ];
 
 export function AppShell({ children, requireAuth = true }: { children: React.ReactNode; requireAuth?: boolean }) {
@@ -157,7 +158,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
               <span className="pill">Authentication Required</span>
               <h2 style={{ margin: "12px 0 6px" }}>Sign in to AlmaLink MNIT</h2>
               <p className="muted" style={{ maxWidth: 440, margin: "0 auto 18px" }}>
-                This app connects directly to the live Django API. Create an account or sign in to access campus feeds, directories, mentorship, messaging, and modules.
+                Chat with MNIT Jaipur students and alumni, watch campus reels, and share updates. Sign in with your college email or request owner approval.
               </p>
               <div className="row" style={{ justifyContent: "center" }}>
                 <Link href="/login" className="btn btn-primary">Sign In</Link>
@@ -170,6 +171,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
         </main>
 
         <aside className="right-rail" aria-label="Suggestions and highlights">
+          {user && <SponsoredAdCard placement="sidebar_rail" compact />}
           <div className="card">
             <div className="row-between" style={{ marginBottom: 8 }}>
               <strong style={{ fontSize: 13.5 }}>Community Members</strong>
