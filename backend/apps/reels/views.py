@@ -1,7 +1,9 @@
+import mimetypes
 import os
+import re
 
 from django.db.models import Count
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions, status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -11,6 +13,20 @@ from rest_framework.views import APIView
 from common.permissions import IsOwnerOrReadOnly
 from .models import Reel, ReelLike
 from .serializers import ReelSerializer
+
+RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+def _file_slice_iterator(path: str, start: int, length: int, chunk_size: int = 8192 * 8):
+    with open(path, "rb") as fh:
+        fh.seek(start)
+        remaining = length
+        while remaining > 0:
+            data = fh.read(min(chunk_size, remaining))
+            if not data:
+                break
+            remaining -= len(data)
+            yield data
 
 
 class ReelListCreateView(generics.ListCreateAPIView):
@@ -47,18 +63,47 @@ class ReelDetailView(generics.RetrieveDestroyAPIView):
 
 
 class ReelStreamView(APIView):
-    """Stream an uploaded reel video file (open for <video> tag playback)."""
+    """Stream an uploaded reel video with HTTP Range (206) support for smooth scrubbing/looping."""
 
     permission_classes = [permissions.AllowAny]
 
     def get(self, request, pk):
         reel = get_object_or_404(Reel, pk=pk)
-        if not reel.video_file or not os.path.exists(reel.video_file.path):
+        if not reel.video_file:
             raise Http404("Video file not available.")
-        resp = FileResponse(
-            open(reel.video_file.path, "rb"),
-            content_type=reel.content_type or "video/mp4",
-        )
+        try:
+            path = reel.video_file.path
+        except ValueError as exc:
+            raise Http404("Video file path unavailable.") from exc
+        if not os.path.exists(path):
+            raise Http404("Video file not available on disk.")
+
+        file_size = os.path.getsize(path)
+        guessed, _ = mimetypes.guess_type(path)
+        content_type = reel.content_type or guessed or "video/mp4"
+        range_header = request.headers.get("Range") or request.META.get("HTTP_RANGE", "")
+
+        if range_header:
+            match = RANGE_RE.match(range_header.strip())
+            if match:
+                first_str, last_str = match.groups()
+                start = int(first_str) if first_str else 0
+                end = int(last_str) if last_str else file_size - 1
+                end = min(end, file_size - 1)
+                if start <= end < file_size:
+                    length = end - start + 1
+                    resp = StreamingHttpResponse(
+                        _file_slice_iterator(path, start, length),
+                        status=206,
+                        content_type=content_type,
+                    )
+                    resp["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+                    resp["Content-Length"] = str(length)
+                    resp["Accept-Ranges"] = "bytes"
+                    return resp
+
+        resp = FileResponse(open(path, "rb"), content_type=content_type)
+        resp["Content-Length"] = str(file_size)
         resp["Accept-Ranges"] = "bytes"
         return resp
 
