@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { MessageSquarePlus, Search, Send } from "lucide-react";
+import { ArrowLeft, MessageSquarePlus, Search, Send, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
@@ -20,6 +20,7 @@ function ChatsContent() {
   const [showNewChat, setShowNewChat] = useState(false);
   const [contactSearch, setContactSearch] = useState("");
   const [activeId, setActiveId] = useState<string | null>(initialChatId);
+  const [mobileShowThread, setMobileShowThread] = useState<boolean>(Boolean(initialChatId));
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [wsLive, setWsLive] = useState(false);
@@ -37,7 +38,7 @@ function ChatsContent() {
       const list = unwrapList(cRes);
       setConvs(list);
       setMembers(unwrapList(uRes).filter((m) => m.user_id !== user.id));
-      setActiveId((prev) => prev || initialChatId || (list.length > 0 ? list[0].id : null));
+      setActiveId((prev) => prev || initialChatId || null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load chats.");
     }
@@ -80,6 +81,20 @@ function ChatsContent() {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
+  // Fallback polling when WebSocket isn't active (keeps chats live on free hosts too).
+  useEffect(() => {
+    if (!user || wsLive) return;
+    const timer = setInterval(() => {
+      loadConvs();
+      if (activeId) {
+        apiRequest<ChatMessage[]>(`/conversations/${activeId}/messages/`)
+          .then((data) => setMessages(data))
+          .catch(() => {});
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [user, wsLive, activeId, loadConvs]);
+
   async function startChatWith(recipientId: string) {
     setError("");
     try {
@@ -89,6 +104,7 @@ function ChatsContent() {
       });
       setShowNewChat(false);
       setActiveId(created.id);
+      setMobileShowThread(true);
       loadConvs();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start chat.");
@@ -153,19 +169,10 @@ function ChatsContent() {
     <AppShell>
       {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
 
-      <div
-        className="card"
-        style={{
-          padding: 0,
-          overflow: "hidden",
-          display: "grid",
-          gridTemplateColumns: "minmax(250px, 310px) minmax(0, 1fr)",
-          minHeight: 580,
-        }}
-      >
+      <div className={`card chat-shell${mobileShowThread ? " thread-open" : ""}`}>
         {/* Left WhatsApp-style Chats & Contacts Pane */}
-        <div style={{ borderRight: "1px solid var(--border)", display: "flex", flexDirection: "column", background: "var(--bg-soft)" }}>
-          <div style={{ padding: "14px 14px 10px", background: "var(--card)", borderBottom: "1px solid var(--border)" }}>
+        <div className="chat-list-pane">
+          <div style={{ padding: "14px 14px 10px", background: "var(--bg-elev)", borderBottom: "1px solid var(--border)" }}>
             <div className="row-between" style={{ marginBottom: 10 }}>
               <div>
                 <strong style={{ fontSize: 17 }}>MNIT Chats</strong>
@@ -188,6 +195,16 @@ function ChatsContent() {
                 value={showNewChat ? contactSearch : chatSearch}
                 onChange={(e) => (showNewChat ? setContactSearch(e.target.value) : setChatSearch(e.target.value))}
               />
+              {(showNewChat ? contactSearch : chatSearch) && (
+                <button
+                  type="button"
+                  onClick={() => (showNewChat ? setContactSearch("") : setChatSearch(""))}
+                  style={{ border: 0, background: "transparent", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                  aria-label="Clear search"
+                >
+                  <X size={13} color="var(--muted)" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -227,7 +244,10 @@ function ChatsContent() {
                   <div key={c.id} style={{ marginBottom: 4 }}>
                     <button
                       type="button"
-                      onClick={() => setActiveId(c.id)}
+                      onClick={() => {
+                        setActiveId(c.id);
+                        setMobileShowThread(true);
+                      }}
                       style={{
                         width: "100%", textAlign: "left", border: 0, cursor: "pointer",
                         padding: "10px", borderRadius: 10, display: "flex", gap: 10, alignItems: "center",
@@ -266,24 +286,36 @@ function ChatsContent() {
         </div>
 
         {/* Right WhatsApp-style Conversation Window */}
-        <div style={{ display: "flex", flexDirection: "column", background: "var(--card)" }}>
-          <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--card)" }}>
-            {activePeer ? (
-              <div className="row" style={{ gap: 10 }}>
-                <div className="avatar">{(activePeer.display_name || "M").slice(0, 2).toUpperCase()}</div>
-                <div>
-                  <strong style={{ fontSize: 15 }}>{activePeer.display_name}</strong>
-                  <div className="muted" style={{ fontSize: 11.5 }}>
-                    {activeConv?.is_request ? "Pending chat request" : wsLive ? "Real-time chat connected" : "MNIT Jaipur Network"}
+        <div className="chat-thread-pane">
+          <div style={{ padding: "12px 14px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "var(--bg-elev)" }}>
+            <div className="row" style={{ gap: 8, minWidth: 0, flex: 1 }}>
+              <button
+                type="button"
+                className="icon-btn chat-back-btn"
+                onClick={() => setMobileShowThread(false)}
+                aria-label="Back to chats"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              {activePeer ? (
+                <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                  <div className="avatar">{(activePeer.display_name || "M").slice(0, 2).toUpperCase()}</div>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ fontSize: 15, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {activePeer.display_name}
+                    </strong>
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      {activeConv?.is_request ? "Pending chat request" : wsLive ? "Real-time chat live" : "MNIT Jaipur Chat"}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ) : (
-              <strong className="muted">Select a chat or click New to message a student or alumni</strong>
-            )}
+              ) : (
+                <strong className="muted">Select a chat or click New to start</strong>
+              )}
+            </div>
             {activeMyMember && !activeMyMember.accepted && activeConv && (
               <button type="button" className="btn btn-primary btn-sm" onClick={() => acceptRequest(activeConv.id)}>
-                Accept Request
+                Accept
               </button>
             )}
           </div>
@@ -314,19 +346,16 @@ function ChatsContent() {
                 return (
                   <div
                     key={m.id}
+                    className="chat-bubble"
                     style={{
                       alignSelf: mine ? "flex-end" : "flex-start",
-                      maxWidth: "74%",
-                      padding: "8px 12px",
                       borderRadius: mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
                       background: mine ? "var(--primary)" : "#FFFFFF",
                       color: mine ? "#FFFFFF" : "#1F2937",
                       border: mine ? "none" : "1px solid var(--border)",
-                      fontSize: 13.5,
-                      boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
                     }}
                   >
-                    <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.body}</div>
+                    <div>{m.body}</div>
                     <div style={{ fontSize: 10, opacity: 0.72, marginTop: 3, textAlign: "right" }}>
                       {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                     </div>
@@ -337,7 +366,7 @@ function ChatsContent() {
             <div ref={endRef} />
           </div>
 
-          <form onSubmit={sendMsg} className="row" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--card)" }}>
+          <form onSubmit={sendMsg} className="row" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)" }}>
             <input
               className="input"
               disabled={!activeId}

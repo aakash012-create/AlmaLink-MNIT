@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Bell, Briefcase, Calendar, Compass, Film, Home, LayoutGrid,
-  LogOut, MessageSquare, Moon, Palette, Search, Settings, ShieldCheck, Sun, User, Users,
+  LogOut, Menu, MessageSquare, Moon, Palette, Search, Settings, ShieldCheck, Sun, User, Users, X,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
@@ -39,6 +39,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
   const router = useRouter();
   const { user, profile, loading, signOut } = useAuth();
   const [theme, setTheme] = useState<ThemeMode>("rajasthan");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [suggested, setSuggested] = useState<MemberProfile[]>([]);
   const [events, setEvents] = useState<CampusEvent[]>([]);
@@ -109,7 +110,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
         <div className="topbar-actions">
           <button type="button" onClick={cycleTheme} className="icon-btn" title="Switch theme">
             {theme === "dark" ? <Moon size={15} /> : theme === "blueprint" ? <Palette size={15} /> : <Sun size={15} />}
-            <span>{theme === "rajasthan" ? "Rajasthan" : theme === "dark" ? "Indigo" : "Blueprint"}</span>
+            <span className="theme-label">{theme === "rajasthan" ? "Rajasthan" : theme === "dark" ? "Indigo" : "Blueprint"}</span>
           </button>
           <Link href="/notifications" className="icon-btn" aria-label="Notifications">
             <Bell size={15} />
@@ -118,10 +119,18 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
             <>
               <Link href="/profile" className="icon-btn">
                 <User size={14} />
-                <span>{profile?.display_name?.split(" ")[0] || user.email.split("@")[0]}</span>
+                <span className="user-label">{profile?.display_name?.split(" ")[0] || user.email.split("@")[0]}</span>
               </Link>
               <button type="button" onClick={handleSignOut} className="icon-btn" aria-label="Sign out" title="Sign out">
                 <LogOut size={15} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn mobile-menu-btn"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Open menu"
+              >
+                <Menu size={16} />
               </button>
             </>
           ) : (
@@ -240,6 +249,45 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
           </Link>
         ))}
       </nav>
+
+      {menuOpen && (
+        <div
+          style={{
+            position: "fixed", inset: 0, zIndex: 60,
+            background: "rgba(0,0,0,0.42)", display: "flex", justifyContent: "flex-end",
+          }}
+          onClick={() => setMenuOpen(false)}
+        >
+          <div
+            style={{
+              width: 270, maxWidth: "85vw", height: "100%",
+              background: "var(--bg-sidebar)", padding: 16, overflowY: "auto",
+              borderLeft: "1px solid var(--border)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <strong>Menu</strong>
+              <button type="button" className="icon-btn" onClick={() => setMenuOpen(false)} aria-label="Close menu">
+                <X size={16} />
+              </button>
+            </div>
+            {NAV_ITEMS.filter(
+              (item) => !item.staffOnly || user?.role === "admin" || user?.role === "moderator" || user?.is_superuser
+            ).map(({ href, label, icon: Icon }) => (
+              <Link
+                key={href}
+                href={href}
+                className={`nav-item${pathname === href ? " active" : ""}`}
+                onClick={() => setMenuOpen(false)}
+              >
+                <Icon size={17} />
+                <span>{label}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 }
