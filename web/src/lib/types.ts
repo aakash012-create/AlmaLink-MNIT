@@ -102,11 +102,33 @@ export interface ConversationItem {
   last_message: { sender_name: string; body: string; created_at: string } | null;
 }
 
+export interface ChatAttachment {
+  id: string;
+  kind: "image" | "gif" | "video" | "file";
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  url: string;
+}
+
+export interface ReplyPreview {
+  id: string;
+  sender_name: string;
+  body: string;
+  kind: "image" | "gif" | "video" | "file" | null;
+  is_deleted: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   sender_id: string;
   sender_name: string;
   body: string;
+  reply_to?: string | null;
+  reply_preview?: ReplyPreview | null;
+  attachments?: ChatAttachment[];
+  edited_at?: string | null;
+  is_deleted?: boolean;
   created_at: string;
 }
 

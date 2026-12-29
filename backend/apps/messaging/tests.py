@@ -1,8 +1,121 @@
+import json
+from unittest.mock import patch
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User
 from apps.profiles.models import Profile
+
+
+class ChatMediaEditDeleteReplyTests(APITestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user(email="alice@mnit.ac.in", password="StrongPassword#2026", email_verified=True)
+        Profile.objects.create(user=self.alice, display_name="Alice")
+        self.bob = User.objects.create_user(email="bob@mnit.ac.in", password="StrongPassword#2026", email_verified=True)
+        Profile.objects.create(user=self.bob, display_name="Bob")
+        self.outsider = User.objects.create_user(email="out2@mnit.ac.in", password="StrongPassword#2026", email_verified=True)
+        Profile.objects.create(user=self.outsider, display_name="Outsider")
+
+        self.client.force_authenticate(user=self.alice)
+        dm = self.client.post("/api/v1/conversations/", {"recipient_id": str(self.bob.id)}, format="json")
+        self.assertEqual(dm.status_code, status.HTTP_201_CREATED)
+        self.cid = dm.data["id"]
+
+    def test_reply_edit_delete_and_permissions(self):
+        # Alice sends a text message
+        m1 = self.client.post(f"/api/v1/conversations/{self.cid}/messages/", {"body": "Hello Bob"}, format="json")
+        self.assertEqual(m1.status_code, status.HTTP_201_CREATED)
+        m1_id = m1.data["id"]
+
+        # Bob replies to Alice
+        self.client.force_authenticate(user=self.bob)
+        m2 = self.client.post(
+            f"/api/v1/conversations/{self.cid}/messages/",
+            {"body": "Hey Alice!", "reply_to": m1_id},
+            format="json",
+        )
+        self.assertEqual(m2.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(m2.data["reply_preview"]["sender_name"], "Alice")
+        self.assertEqual(m2.data["reply_preview"]["body"], "Hello Bob")
+
+        # Bob cannot edit or delete Alice's message
+        self.assertEqual(
+            self.client.patch(f"/api/v1/conversations/{self.cid}/messages/{m1_id}/", {"body": "hack"}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/v1/conversations/{self.cid}/messages/{m1_id}/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Alice edits her own message
+        self.client.force_authenticate(user=self.alice)
+        edited = self.client.patch(
+            f"/api/v1/conversations/{self.cid}/messages/{m1_id}/",
+            {"body": "Hello Bob! (edited)"},
+            format="json",
+        )
+        self.assertEqual(edited.status_code, status.HTTP_200_OK)
+        self.assertEqual(edited.data["body"], "Hello Bob! (edited)")
+        self.assertIsNotNone(edited.data["edited_at"])
+
+        # Alice soft-deletes her message
+        deleted = self.client.delete(f"/api/v1/conversations/{self.cid}/messages/{m1_id}/")
+        self.assertEqual(deleted.status_code, status.HTTP_200_OK)
+        self.assertTrue(deleted.data["is_deleted"])
+        self.assertEqual(deleted.data["body"], "")
+
+    def test_gif_url_and_cloudinary_file_upload(self):
+        gif_msg = self.client.post(
+            f"/api/v1/conversations/{self.cid}/messages/",
+            {"file_url": "https://media.giphy.com/media/abc/giphy.gif", "kind": "gif"},
+            format="json",
+        )
+        self.assertEqual(gif_msg.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(gif_msg.data["attachments"][0]["kind"], "gif")
+
+        # Reject bad file extension
+        bad = SimpleUploadedFile("run.exe", b"MZ", content_type="application/octet-stream")
+        bad_resp = self.client.post(
+            f"/api/v1/conversations/{self.cid}/messages/",
+            {"file": bad},
+            format="multipart",
+        )
+        self.assertEqual(bad_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Mock Cloudinary PDF upload
+        pdf = SimpleUploadedFile("notes.pdf", b"%PDF-1.4\n", content_type="application/pdf")
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps({"secure_url": "https://res.cloudinary.com/demo/raw/upload/notes.pdf"}).encode()
+
+        with override_settings(CLOUDINARY_CLOUD_NAME="demo", CLOUDINARY_API_KEY="k", CLOUDINARY_API_SECRET="s"):
+            with patch("apps.messaging.views.urlopen", return_value=_FakeResp()):
+                up = self.client.post(
+                    f"/api/v1/conversations/{self.cid}/messages/",
+                    {"file": pdf, "body": "DSA notes"},
+                    format="multipart",
+                )
+        self.assertEqual(up.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(up.data["attachments"][0]["kind"], "file")
+        self.assertEqual(up.data["attachments"][0]["file_name"], "notes.pdf")
+
+        # Outsider still cannot access conversation messages
+        self.client.force_authenticate(user=self.outsider)
+        self.assertEqual(
+            self.client.get(f"/api/v1/conversations/{self.cid}/messages/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
 
 
 class GroupChatTests(APITestCase):

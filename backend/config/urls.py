@@ -35,8 +35,9 @@ from apps.mentorship.views import (
     MentorListView, MentorOptInView, MentorshipRequestListCreateView, MentorshipRespondView,
 )
 from apps.messaging.views import (
-    ConversationAcceptView, ConversationAddMembersView, ConversationLeaveView,
-    ConversationListCreateView, ConversationMessagesView,
+    ChatAttachmentStreamView, ConversationAcceptView, ConversationAddMembersView,
+    ConversationLeaveView, ConversationListCreateView, ConversationMessagesView,
+    MessageDetailView,
 )
 from apps.moderation.views import (
     AuditLogListView, ReportActionView, ReportCreateView, ReportQueueView,
@@ -131,7 +132,9 @@ urlpatterns = [
 
     # Messaging (1-to-1 DMs & Group Chats)
     path("api/v1/conversations/", ConversationListCreateView.as_view()),
+    path("api/v1/conversations/attachments/<uuid:attachment_id>/", ChatAttachmentStreamView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/messages/", ConversationMessagesView.as_view()),
+    path("api/v1/conversations/<uuid:conversation_id>/messages/<uuid:message_id>/", MessageDetailView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/accept/", ConversationAcceptView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/members/", ConversationAddMembersView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/leave/", ConversationLeaveView.as_view()),

@@ -40,7 +40,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         body = (payload.get("body") or "").strip()
         if not body:
             return
-        msg_data = await self._save_message(self.conversation_id, user.id, body)
+        reply_to_id = payload.get("reply_to") or None
+        msg_data = await self._save_message(self.conversation_id, user.id, body, reply_to_id)
         await self.channel_layer.group_send(
             self.group_name, {"type": "chat.message", "message": msg_data}
         )
@@ -48,21 +49,66 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def chat_message(self, event):
         await self.send(text_data=json.dumps(event["message"]))
 
+    async def chat_event(self, event):
+        await self.send(text_data=json.dumps(event["message"]))
+
     @database_sync_to_async
     def _is_member(self, conversation_id, user_id) -> bool:
         return ConversationMember.objects.filter(conversation_id=conversation_id, user_id=user_id).exists()
 
     @database_sync_to_async
-    def _save_message(self, conversation_id, user_id, body: str) -> dict:
+    def _save_message(self, conversation_id, user_id, body: str, reply_to_id=None) -> dict:
         conv = Conversation.objects.get(pk=conversation_id)
-        msg = Message.objects.create(conversation=conv, sender_id=user_id, body=body)
+        reply_target = None
+        if reply_to_id:
+            reply_target = (
+                Message.objects.select_related("sender__profile")
+                .prefetch_related("attachments")
+                .filter(pk=reply_to_id, conversation=conv)
+                .first()
+            )
+        msg = Message.objects.create(
+            conversation=conv, sender_id=user_id, body=body, reply_to=reply_target
+        )
         conv.save(update_fields=["updated_at"])
         name = getattr(msg.sender.profile, "display_name", msg.sender.email) if hasattr(msg.sender, "profile") else msg.sender.email
+
+        reply_preview = None
+        if reply_target:
+            r_name = (
+                getattr(reply_target.sender.profile, "display_name", reply_target.sender.email)
+                if hasattr(reply_target.sender, "profile")
+                else reply_target.sender.email
+            )
+            if reply_target.is_deleted:
+                r_body = "This message was deleted"
+                r_kind = None
+            else:
+                first_att = reply_target.attachments.first()
+                r_kind = first_att.kind if first_att else None
+                r_body = reply_target.body.strip()[:120]
+                if not r_body and first_att:
+                    r_body = {"image": "Photo", "gif": "GIF", "video": "Video"}.get(
+                        first_att.kind, first_att.file_name or "File"
+                    )
+            reply_preview = {
+                "id": str(reply_target.id),
+                "sender_name": r_name,
+                "body": r_body,
+                "kind": r_kind,
+                "is_deleted": reply_target.is_deleted,
+            }
+
         return {
             "id": str(msg.id),
             "conversation": str(conv.id),
             "sender_id": str(user_id),
             "sender_name": name,
             "body": msg.body,
+            "reply_to": str(reply_target.id) if reply_target else None,
+            "reply_preview": reply_preview,
+            "attachments": [],
+            "edited_at": None,
+            "is_deleted": False,
             "created_at": msg.created_at.isoformat(),
         }

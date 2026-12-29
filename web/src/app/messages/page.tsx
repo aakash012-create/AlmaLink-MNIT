@@ -2,12 +2,23 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, LogOut, MessageSquarePlus, Search, Send, UserPlus, Users, X } from "lucide-react";
+import {
+  ArrowLeft, Check, CornerUpLeft, Download, FileText, Film, ImagePlus,
+  LogOut, MessageSquarePlus, Paperclip, Pencil, Search, Send, Trash2,
+  UserPlus, Users, X,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { ChatMessage, ConversationItem, MemberProfile } from "@/lib/types";
 import { apiRequest, unwrapList, wsChatUrl } from "@/services/api";
+
+function formatBytes(bytes: number): string {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function ChatsContent() {
   const { user } = useAuth();
@@ -30,8 +41,39 @@ function ChatsContent() {
   const [draft, setDraft] = useState("");
   const [wsLive, setWsLive] = useState(false);
   const [error, setError] = useState("");
+
+  // Attachments, GIF, Reply, Edit state
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showGifBar, setShowGifBar] = useState(false);
+  const [gifUrl, setGifUrl] = useState("");
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingFilePreview, setPendingFilePreview] = useState("");
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
+  const [sending, setSending] = useState(false);
+
   const wsRef = useRef<WebSocket | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const clearPendingFile = useCallback(() => {
+    setPendingFilePreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return "";
+    });
+    setPendingFile(null);
+    if (photoInputRef.current) photoInputRef.current.value = "";
+    if (videoInputRef.current) videoInputRef.current.value = "";
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingFilePreview) URL.revokeObjectURL(pendingFilePreview);
+    };
+  }, [pendingFilePreview]);
 
   const loadConvs = useCallback(async () => {
     if (!user) return;
@@ -54,6 +96,12 @@ function ChatsContent() {
   useEffect(() => {
     setShowGroupInfo(false);
     setAddMemberIds([]);
+    setReplyingTo(null);
+    setEditingMsg(null);
+    setShowAttachMenu(false);
+    setShowGifBar(false);
+    setGifUrl("");
+    clearPendingFile();
     if (!user || !activeId) { setMessages([]); return; }
     let alive = true;
     apiRequest<ChatMessage[]>(`/conversations/${activeId}/messages/`)
@@ -68,8 +116,16 @@ function ChatsContent() {
       ws.onerror = () => { if (alive) setWsLive(false); };
       ws.onmessage = (evt) => {
         try {
-          const incoming = JSON.parse(evt.data) as ChatMessage;
+          const incoming = JSON.parse(evt.data) as { event?: string; message?: ChatMessage } & ChatMessage;
+          if (incoming.event === "updated" || incoming.event === "deleted") {
+            const target = incoming.message;
+            if (!target) return;
+            setMessages((prev) => prev.map((m) => (m.id === target.id ? target : m)));
+            loadConvs();
+            return;
+          }
           setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+          loadConvs();
         } catch {
           // ignore malformed frame
         }
@@ -82,7 +138,7 @@ function ChatsContent() {
     } catch {
       return () => { alive = false; };
     }
-  }, [user, activeId]);
+  }, [user, activeId, clearPendingFile, loadConvs]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -100,6 +156,25 @@ function ChatsContent() {
     }, 5000);
     return () => clearInterval(timer);
   }, [user, wsLive, activeId, loadConvs]);
+
+  function onFileSelected(file: File | null) {
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      setError("File size must be 25 MB or less.");
+      return;
+    }
+    setError("");
+    setEditingMsg(null);
+    setShowAttachMenu(false);
+    setShowGifBar(false);
+    if (pendingFilePreview) URL.revokeObjectURL(pendingFilePreview);
+    setPendingFile(file);
+    if (file.type.startsWith("image/") || file.type.startsWith("video/")) {
+      setPendingFilePreview(URL.createObjectURL(file));
+    } else {
+      setPendingFilePreview("");
+    }
+  }
 
   async function startChatWith(recipientId: string) {
     setError("");
@@ -182,25 +257,140 @@ function ChatsContent() {
     }
   }
 
+  async function sendGifLink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeId || !gifUrl.trim()) return;
+    setSending(true);
+    setError("");
+    try {
+      const saved = await apiRequest<ChatMessage>(`/conversations/${activeId}/messages/`, {
+        method: "POST",
+        body: JSON.stringify({
+          file_url: gifUrl.trim(),
+          kind: "gif",
+          body: draft.trim(),
+          reply_to: replyingTo?.id || null,
+        }),
+      });
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      setGifUrl("");
+      setDraft("");
+      setReplyingTo(null);
+      setShowGifBar(false);
+      loadConvs();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send GIF.");
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function sendMsg(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeId || !draft.trim()) return;
+    if (!activeId || sending) return;
+    setError("");
+
+    // Edit existing message
+    if (editingMsg) {
+      const text = draft.trim();
+      if (!text && !(editingMsg.attachments || []).length) return;
+      setSending(true);
+      try {
+        const updated = await apiRequest<ChatMessage>(
+          `/conversations/${activeId}/messages/${editingMsg.id}/`,
+          { method: "PATCH", body: JSON.stringify({ body: text }) }
+        );
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        setEditingMsg(null);
+        setDraft("");
+        loadConvs();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not edit message.");
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
+    // Upload photo / GIF / video / file
+    if (pendingFile) {
+      setSending(true);
+      try {
+        const fd = new FormData();
+        fd.append("file", pendingFile);
+        if (draft.trim()) fd.append("body", draft.trim());
+        if (replyingTo) fd.append("reply_to", replyingTo.id);
+        const saved = await apiRequest<ChatMessage>(`/conversations/${activeId}/messages/`, {
+          method: "POST",
+          body: fd,
+        });
+        setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+        setDraft("");
+        setReplyingTo(null);
+        clearPendingFile();
+        loadConvs();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not upload attachment.");
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
+    if (!draft.trim()) return;
     const text = draft.trim();
+    const replyId = replyingTo?.id || null;
     setDraft("");
+    setReplyingTo(null);
+
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ body: text }));
+      wsRef.current.send(JSON.stringify({ body: text, reply_to: replyId }));
       return;
     }
     try {
       const saved = await apiRequest<ChatMessage>(`/conversations/${activeId}/messages/`, {
         method: "POST",
-        body: JSON.stringify({ body: text }),
+        body: JSON.stringify({ body: text, reply_to: replyId }),
       });
-      setMessages((prev) => [...prev, saved]);
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
       loadConvs();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send message.");
     }
+  }
+
+  async function deleteMessage(msgId: string) {
+    if (!activeId) return;
+    setError("");
+    try {
+      const updated = await apiRequest<ChatMessage>(
+        `/conversations/${activeId}/messages/${msgId}/`,
+        { method: "DELETE" }
+      );
+      setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      if (editingMsg?.id === msgId) {
+        setEditingMsg(null);
+        setDraft("");
+      }
+      if (replyingTo?.id === msgId) setReplyingTo(null);
+      loadConvs();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete message.");
+    }
+  }
+
+  function startEdit(msg: ChatMessage) {
+    clearPendingFile();
+    setReplyingTo(null);
+    setShowAttachMenu(false);
+    setShowGifBar(false);
+    setEditingMsg(msg);
+    setDraft(msg.body || "");
+  }
+
+  function startReply(msg: ChatMessage) {
+    setEditingMsg(null);
+    setReplyingTo(msg);
   }
 
   function toggleSelection(id: string, list: string[], setter: (v: string[]) => void) {
@@ -479,7 +669,7 @@ function ChatsContent() {
               padding: 16,
               display: "flex",
               flexDirection: "column",
-              gap: 8,
+              gap: 10,
               backgroundImage: "linear-gradient(rgba(250,243,234,0.88), rgba(250,243,234,0.92)), url('/assets/01-mobile-app/09-messages-annapurna-courtyard-390x844.svg')",
               backgroundSize: "cover",
               backgroundPosition: "center",
@@ -495,27 +685,123 @@ function ChatsContent() {
             ) : (
               messages.map((m) => {
                 const mine = m.sender_id === user?.id;
+                const deleted = Boolean(m.is_deleted);
+                const atts = (m.attachments || []).filter((a) => Boolean(a.url));
                 return (
                   <div
                     key={m.id}
-                    className="chat-bubble"
                     style={{
-                      alignSelf: mine ? "flex-end" : "flex-start",
-                      borderRadius: mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
-                      background: mine ? "var(--primary)" : "#FFFFFF",
-                      color: mine ? "#FFFFFF" : "#1F2937",
-                      border: mine ? "none" : "1px solid var(--border)",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: mine ? "flex-end" : "flex-start",
                     }}
                   >
-                    {isGroup && !mine && (
-                      <div style={{ fontSize: 11, fontWeight: 700, color: "var(--primary)", marginBottom: 2 }}>
-                        {m.sender_name}
+                    <div
+                      className="chat-bubble"
+                      style={{
+                        borderRadius: mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
+                        background: mine ? "var(--primary)" : "#FFFFFF",
+                        color: mine ? "#FFFFFF" : "#1F2937",
+                        border: mine ? "none" : "1px solid var(--border)",
+                        opacity: deleted ? 0.78 : 1,
+                        maxWidth: "82%",
+                      }}
+                    >
+                      {isGroup && !mine && (
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--primary)", marginBottom: 2 }}>
+                          {m.sender_name}
+                        </div>
+                      )}
+
+                      {!deleted && m.reply_preview && (
+                        <div className={`chat-reply-quote${mine ? "" : " incoming"}`}>
+                          <div style={{ fontWeight: 700 }}>{m.reply_preview.sender_name}</div>
+                          <div style={{ opacity: 0.85, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 220 }}>
+                            {m.reply_preview.body}
+                          </div>
+                        </div>
+                      )}
+
+                      {deleted ? (
+                        <div style={{ fontStyle: "italic", fontSize: 13 }}>This message was deleted</div>
+                      ) : (
+                        <>
+                          {atts.map((a) => (
+                            <div key={a.id} style={{ marginBottom: m.body ? 6 : 2 }}>
+                              {a.kind === "image" || a.kind === "gif" ? (
+                                <a href={a.url} target="_blank" rel="noopener noreferrer">
+                                  <img
+                                    src={a.url}
+                                    alt={a.file_name || a.kind}
+                                    style={{ maxWidth: 240, maxHeight: 280, borderRadius: 10, display: "block", objectFit: "cover" }}
+                                  />
+                                </a>
+                              ) : a.kind === "video" ? (
+                                <video
+                                  src={a.url}
+                                  controls
+                                  playsInline
+                                  preload="metadata"
+                                  style={{ maxWidth: 260, maxHeight: 280, borderRadius: 10, display: "block", background: "#000" }}
+                                />
+                              ) : (
+                                <a
+                                  href={a.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={a.file_name}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 8,
+                                    padding: "8px 10px",
+                                    borderRadius: 10,
+                                    background: mine ? "rgba(255,255,255,0.16)" : "var(--bg-soft)",
+                                    color: mine ? "#FFFFFF" : "var(--ink)",
+                                    textDecoration: "none",
+                                  }}
+                                >
+                                  <FileText size={18} />
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{ fontSize: 12.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 160 }}>
+                                      {a.file_name || "Attachment"}
+                                    </div>
+                                    {a.size_bytes > 0 && (
+                                      <div style={{ fontSize: 10.5, opacity: 0.78 }}>{formatBytes(a.size_bytes)}</div>
+                                    )}
+                                  </div>
+                                  <Download size={15} />
+                                </a>
+                              )}
+                            </div>
+                          ))}
+                          {m.body && <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.body}</div>}
+                        </>
+                      )}
+
+                      <div style={{ fontSize: 10, opacity: 0.75, marginTop: 3, textAlign: "right" }}>
+                        {m.edited_at && !deleted ? "edited · " : ""}
+                        {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      </div>
+                    </div>
+
+                    {!deleted && (
+                      <div className="chat-msg-actions">
+                        <button type="button" className="chat-msg-action-btn" onClick={() => startReply(m)} title="Reply">
+                          <CornerUpLeft size={11} /> Reply
+                        </button>
+                        {mine && (
+                          <>
+                            <button type="button" className="chat-msg-action-btn" onClick={() => startEdit(m)} title="Edit">
+                              <Pencil size={11} /> Edit
+                            </button>
+                            <button type="button" className="chat-msg-action-btn" onClick={() => deleteMessage(m.id)} title="Delete">
+                              <Trash2 size={11} /> Delete
+                            </button>
+                          </>
+                        )}
                       </div>
                     )}
-                    <div>{m.body}</div>
-                    <div style={{ fontSize: 10, opacity: 0.72, marginTop: 3, textAlign: "right" }}>
-                      {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    </div>
                   </div>
                 );
               })
@@ -523,16 +809,156 @@ function ChatsContent() {
             <div ref={endRef} />
           </div>
 
-          <form onSubmit={sendMsg} className="row" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)" }}>
+          {/* Reply / Edit / Pending Attachment / GIF link bars */}
+          {replyingTo && (
+            <div className="row-between" style={{ padding: "6px 14px", background: "var(--bg-soft)", borderTop: "1px solid var(--border)", fontSize: 12 }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <strong>Replying to {replyingTo.sender_name}: </strong>
+                <span className="muted">
+                  {replyingTo.body || (replyingTo.attachments?.[0]?.kind ? replyingTo.attachments[0].kind.toUpperCase() : "Message")}
+                </span>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setReplyingTo(null)} aria-label="Cancel reply">
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          {editingMsg && (
+            <div className="row-between" style={{ padding: "6px 14px", background: "rgba(184,92,67,0.1)", borderTop: "1px solid var(--border)", fontSize: 12 }}>
+              <strong>Editing message</strong>
+              <button type="button" className="icon-btn" onClick={() => { setEditingMsg(null); setDraft(""); }} aria-label="Cancel edit">
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          {pendingFile && (
+            <div className="row-between" style={{ padding: "8px 14px", background: "var(--bg-soft)", borderTop: "1px solid var(--border)", gap: 10 }}>
+              <div className="row" style={{ gap: 8, minWidth: 0, flex: 1 }}>
+                {pendingFilePreview && pendingFile.type.startsWith("image/") ? (
+                  <img src={pendingFilePreview} alt="Preview" style={{ width: 42, height: 42, borderRadius: 8, objectFit: "cover" }} />
+                ) : pendingFilePreview && pendingFile.type.startsWith("video/") ? (
+                  <video src={pendingFilePreview} style={{ width: 42, height: 42, borderRadius: 8, objectFit: "cover" }} muted />
+                ) : (
+                  <FileText size={22} color="var(--primary)" />
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 200 }}>
+                    {pendingFile.name}
+                  </div>
+                  <div className="muted" style={{ fontSize: 11 }}>{formatBytes(pendingFile.size)}</div>
+                </div>
+              </div>
+              <button type="button" className="icon-btn" onClick={clearPendingFile} aria-label="Remove file">
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {showGifBar && activeId && (
+            <form onSubmit={sendGifLink} className="row" style={{ padding: "8px 14px", background: "var(--bg-soft)", borderTop: "1px solid var(--border)", gap: 8 }}>
+              <input
+                className="input"
+                type="url"
+                placeholder="Paste direct GIF URL (https://...giphy.gif)"
+                value={gifUrl}
+                onChange={(e) => setGifUrl(e.target.value)}
+                required
+              />
+              <button type="submit" disabled={sending || !gifUrl.trim()} className="btn btn-primary btn-sm">
+                Send GIF
+              </button>
+              <button type="button" className="icon-btn" onClick={() => setShowGifBar(false)} aria-label="Close GIF bar">
+                <X size={14} />
+              </button>
+            </form>
+          )}
+
+          {/* Hidden file pickers */}
+          <input
+            ref={photoInputRef}
+            type="file"
+            hidden
+            accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
+            onChange={(e) => onFileSelected(e.target.files?.[0] || null)}
+          />
+          <input
+            ref={videoInputRef}
+            type="file"
+            hidden
+            accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+            onChange={(e) => onFileSelected(e.target.files?.[0] || null)}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            hidden
+            accept=".pdf,.doc,.docx,.txt,.zip,.ppt,.pptx,.xls,.xlsx,.csv"
+            onChange={(e) => onFileSelected(e.target.files?.[0] || null)}
+          />
+
+          <form onSubmit={sendMsg} className="row" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)", gap: 8 }}>
+            <div style={{ position: "relative" }}>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={!activeId || Boolean(editingMsg)}
+                onClick={() => { setShowAttachMenu((v) => !v); setShowGifBar(false); }}
+                aria-label="Attach photo, video, file, or GIF"
+                title="Attach photo, video, file, or GIF"
+              >
+                <Paperclip size={17} />
+              </button>
+              {showAttachMenu && (
+                <div className="chat-attach-menu">
+                  <button type="button" className="chat-attach-item" onClick={() => photoInputRef.current?.click()}>
+                    <ImagePlus size={16} color="var(--primary)" /> Photo
+                  </button>
+                  <button type="button" className="chat-attach-item" onClick={() => videoInputRef.current?.click()}>
+                    <Film size={16} color="#2563EB" /> Video
+                  </button>
+                  <button type="button" className="chat-attach-item" onClick={() => fileInputRef.current?.click()}>
+                    <FileText size={16} color="#059669" /> File
+                  </button>
+                  <button
+                    type="button"
+                    className="chat-attach-item"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setShowGifBar(true);
+                    }}
+                  >
+                    <span style={{ fontSize: 11, fontWeight: 900, border: "1.5px solid #9333EA", color: "#9333EA", borderRadius: 4, padding: "1px 4px" }}>GIF</span>
+                    GIF
+                  </button>
+                </div>
+              )}
+            </div>
             <input
               className="input"
               disabled={!activeId}
-              placeholder={activeId ? (isGroup ? `Message ${activeTitle}...` : "Type a message...") : "Choose a chat or group first..."}
+              placeholder={
+                !activeId
+                  ? "Choose a chat or group first..."
+                  : editingMsg
+                    ? "Edit your message..."
+                    : pendingFile
+                      ? "Add a caption (optional)..."
+                      : isGroup
+                        ? `Message ${activeTitle}...`
+                        : "Type a message..."
+              }
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
             />
-            <button type="submit" disabled={!activeId || !draft.trim()} className="btn btn-primary" aria-label="Send message">
-              <Send size={15} />
+            <button
+              type="submit"
+              disabled={!activeId || sending || (!draft.trim() && !pendingFile)}
+              className="btn btn-primary"
+              aria-label={editingMsg ? "Save edited message" : "Send message"}
+            >
+              {editingMsg ? <Check size={16} /> : <Send size={15} />}
             </button>
           </form>
         </div>
