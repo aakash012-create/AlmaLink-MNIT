@@ -24,7 +24,8 @@ from apps.connections.views import (
 )
 from apps.events.views import EventListCreateView, EventRegisterView
 from apps.feed.views import (
-    PostBookmarkToggleView, PostDetailView, PostLikeToggleView, PostListCreateView,
+    PostBookmarkToggleView, PostDetailView, PostLikeToggleView,
+    PostListCreateView, PostMediaStreamView,
 )
 from apps.knowledge.views import KnowledgeListCreateView, KnowledgeUpvoteView
 from apps.lost_found.views import LostFoundDetailView, LostFoundListCreateView
@@ -105,6 +106,7 @@ urlpatterns = [
 
     # Feed & Comments
     path("api/v1/posts/", PostListCreateView.as_view()),
+    path("api/v1/posts/media/<uuid:media_id>/", PostMediaStreamView.as_view()),
     path("api/v1/posts/<uuid:pk>/", PostDetailView.as_view()),
     path("api/v1/posts/<uuid:pk>/like/", PostLikeToggleView.as_view()),
     path("api/v1/posts/<uuid:pk>/bookmark/", PostBookmarkToggleView.as_view()),

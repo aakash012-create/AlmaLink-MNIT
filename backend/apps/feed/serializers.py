@@ -3,9 +3,24 @@ from .models import Post, PostMedia
 
 
 class PostMediaSerializer(serializers.ModelSerializer):
+    playback_url = serializers.SerializerMethodField()
+
     class Meta:
         model = PostMedia
-        fields = ("id", "storage_key", "content_type", "size_bytes")
+        fields = ("id", "storage_key", "media_url", "playback_url", "media_type", "content_type", "size_bytes")
+
+    def get_playback_url(self, obj: PostMedia) -> str:
+        if obj.media_url:
+            return obj.media_url
+        if obj.file:
+            rel = f"/api/v1/posts/media/{obj.id}/"
+            req = self.context.get("request")
+            return req.build_absolute_uri(rel) if req else rel
+        if obj.storage_key and (
+            obj.storage_key.startswith("https://") or obj.storage_key.startswith("http://")
+        ):
+            return obj.storage_key
+        return ""
 
 
 class PostSerializer(serializers.ModelSerializer):
@@ -28,6 +43,9 @@ class PostSerializer(serializers.ModelSerializer):
             "created_at", "updated_at",
         )
         read_only_fields = ("id", "author_id", "created_at", "updated_at")
+        extra_kwargs = {
+            "body": {"required": False, "allow_blank": True},
+        }
 
     def get_comments_count(self, obj: Post) -> int:
         return obj.comments.filter(is_deleted=False).count()

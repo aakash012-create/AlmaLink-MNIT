@@ -1,5 +1,9 @@
 /// Environment-configurable API endpoints matching Blueprint Page 9.
 class AppConstants {
+  static const String webAppUrl = String.fromEnvironment(
+    'WEB_APP_URL',
+    defaultValue: 'https://alma-link-mnit.vercel.app',
+  );
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'http://10.0.2.2:8000/api/v1',

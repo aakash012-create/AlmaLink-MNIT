@@ -22,6 +22,16 @@ export interface MemberProfile {
   email: string | null;
 }
 
+export interface PostMediaItem {
+  id: string;
+  storage_key: string;
+  media_url: string;
+  playback_url: string;
+  media_type: "image" | "video";
+  content_type: string;
+  size_bytes: number;
+}
+
 export interface FeedPost {
   id: string;
   author_id: string;
@@ -33,6 +43,7 @@ export interface FeedPost {
   body: string;
   link_url?: string;
   tags: string[];
+  media?: PostMediaItem[];
   likes_count: number;
   comments_count: number;
   is_liked: boolean;

@@ -1,9 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Bookmark, CheckCircle2, Flag, Heart, MessageCircle, Send, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Bookmark, CheckCircle2, Film, Flag, Heart, ImagePlus,
+  MessageCircle, Plus, Trash2,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { CreateMediaModal, type CreateMode } from "@/components/CreateMediaModal";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { AdItem, FeedPost } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
@@ -25,17 +30,181 @@ const FILTER_TYPES = [
   { id: "saved", label: "Saved" },
 ];
 
+function FeedPostCard({
+  post,
+  isMine,
+  commentsOpen,
+  postComments,
+  commentDraft,
+  onLike,
+  onBookmark,
+  onToggleComments,
+  onDraftChange,
+  onSubmitComment,
+  onDelete,
+  onReport,
+}: {
+  post: FeedPost;
+  isMine: boolean;
+  commentsOpen: boolean;
+  postComments: PostComment[];
+  commentDraft: string;
+  onLike: () => void;
+  onBookmark: () => void;
+  onToggleComments: () => void;
+  onDraftChange: (v: string) => void;
+  onSubmitComment: (e: React.FormEvent) => void;
+  onDelete: () => void;
+  onReport: () => void;
+}) {
+  const [heartBurst, setHeartBurst] = useState(false);
+  const lastTapRef = useRef(0);
+  const mediaList = (post.media || []).filter((m) => Boolean(m.playback_url));
+
+  function handleMediaTap() {
+    const now = Date.now();
+    if (now - lastTapRef.current < 280) {
+      if (!post.is_liked) onLike();
+      setHeartBurst(true);
+      setTimeout(() => setHeartBurst(false), 650);
+      lastTapRef.current = 0;
+      return;
+    }
+    lastTapRef.current = now;
+  }
+
+  return (
+    <article className="ig-post-card">
+      <div className="ig-post-header">
+        <div className="row" style={{ minWidth: 0 }}>
+          <div className="avatar" style={{ borderRadius: "50%" }}>
+            {(post.author_name || "M").split(" ").map((s) => s[0]).join("").slice(0, 2)}
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div className="row" style={{ gap: 5, flexWrap: "wrap" }}>
+              <strong style={{ fontSize: 14 }}>{post.author_name}</strong>
+              {post.author_verification.startsWith("verified") && (
+                <CheckCircle2 size={14} color="#16A34A" aria-label="Verified" />
+              )}
+            </div>
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              {post.author_department || "MNIT Jaipur"} · {new Date(post.created_at).toLocaleDateString()}
+            </div>
+          </div>
+        </div>
+        <span className="pill tag">{post.post_type}</span>
+      </div>
+
+      {mediaList.map((m) => (
+        <div key={m.id} className="ig-media-wrap" onClick={handleMediaTap}>
+          {m.media_type === "video" ? (
+            <video
+              src={m.playback_url}
+              controls
+              playsInline
+              preload="metadata"
+              className="ig-media-item"
+            />
+          ) : (
+            <img
+              src={m.playback_url}
+              alt={post.title || post.body || "Campus post"}
+              className="ig-media-item"
+              loading="lazy"
+            />
+          )}
+          {heartBurst && (
+            <div className="reel-heart-burst" aria-hidden="true">
+              <Heart size={80} fill="#EF4444" color="#FFFFFF" />
+            </div>
+          )}
+        </div>
+      ))}
+
+      <div className="ig-post-actions">
+        <div className="row" style={{ gap: 6 }}>
+          <button type="button" className="ig-icon-action" onClick={onLike} aria-label="Like">
+            <Heart
+              size={22}
+              fill={post.is_liked ? "#EF4444" : "none"}
+              color={post.is_liked ? "#EF4444" : "currentColor"}
+            />
+          </button>
+          <button type="button" className="ig-icon-action" onClick={onToggleComments} aria-label="Comment">
+            <MessageCircle size={22} />
+            {post.comments_count > 0 && <span>{post.comments_count}</span>}
+          </button>
+        </div>
+        <div className="row" style={{ gap: 4 }}>
+          {isMine && (
+            <button type="button" className="ig-icon-action" onClick={onDelete} aria-label="Delete post">
+              <Trash2 size={17} />
+            </button>
+          )}
+          <button type="button" className="ig-icon-action" onClick={onReport} aria-label="Report post">
+            <Flag size={16} />
+          </button>
+          <button type="button" className="ig-icon-action" onClick={onBookmark} aria-label="Save post">
+            <Bookmark size={21} fill={post.is_bookmarked ? "currentColor" : "none"} />
+          </button>
+        </div>
+      </div>
+
+      <div className="ig-post-content">
+        <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 4 }}>
+          {post.likes_count} {post.likes_count === 1 ? "like" : "likes"}
+        </div>
+        {post.title && <h3 style={{ margin: "0 0 4px", fontSize: 15.5 }}>{post.title}</h3>}
+        {post.body && (
+          <p style={{ margin: "0 0 6px", fontSize: 13.8, whiteSpace: "pre-wrap", lineHeight: 1.42 }}>
+            <strong style={{ marginRight: 6 }}>{post.author_name}</strong>
+            {post.body}
+          </p>
+        )}
+        {(post.tags || []).length > 0 && (
+          <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+            {post.tags.map((t) => (
+              <span key={t} className="pill tag" style={{ fontSize: 11.5 }}>#{t}</span>
+            ))}
+          </div>
+        )}
+
+        {commentsOpen && (
+          <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+            {postComments.length === 0 ? (
+              <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>No comments yet.</div>
+            ) : (
+              postComments.map((c) => (
+                <div key={c.id} style={{ marginBottom: 6, fontSize: 13 }}>
+                  <strong>{c.author_name}: </strong><span>{c.body}</span>
+                </div>
+              ))
+            )}
+            <form onSubmit={onSubmitComment} className="row" style={{ marginTop: 8 }}>
+              <input
+                className="input"
+                placeholder="Add a comment..."
+                value={commentDraft}
+                onChange={(e) => onDraftChange(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary btn-sm">Post</button>
+            </form>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
 export default function FeedPage() {
   const { user } = useAuth();
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [ads, setAds] = useState<AdItem[]>([]);
   const [filter, setFilter] = useState("all");
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [tagsText, setTagsText] = useState("");
-  const [postType, setPostType] = useState<FeedPost["post_type"]>("update");
+  const [createMode, setCreateMode] = useState<CreateMode | null>(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState("");
+  const [reelCreatedNotice, setReelCreatedNotice] = useState(false);
   const [error, setError] = useState("");
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<string, PostComment[]>>({});
@@ -43,7 +212,7 @@ export default function FeedPage() {
 
   function notify(msg: string) {
     setToast(msg);
-    setTimeout(() => setToast(""), 2600);
+    setTimeout(() => setToast(""), 2800);
   }
 
   const loadPosts = useCallback(async () => {
@@ -66,23 +235,6 @@ export default function FeedPage() {
   }, [user, filter]);
 
   useEffect(() => { loadPosts(); }, [loadPosts]);
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    if (!body.trim()) return;
-    try {
-      const tags = tagsText.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean);
-      const created = await apiRequest<FeedPost>("/posts/", {
-        method: "POST",
-        body: JSON.stringify({ post_type: postType, title: title.trim(), body: body.trim(), tags }),
-      });
-      setPosts((prev) => [created, ...prev]);
-      setTitle(""); setBody(""); setTagsText("");
-      notify("Post published.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not publish post.");
-    }
-  }
 
   async function toggleLike(id: string) {
     try {
@@ -157,35 +309,55 @@ export default function FeedPage() {
         <img className="bg-art" src="/assets/01-mobile-app/04-core-home-feed-vltc-390x844.svg" alt="MNIT VLTC" />
         <div className="overlay-content">
           <span className="pill">Core Feed · VLTC</span>
-          <h2>AlmaLink MNIT Community Feed</h2>
-          <p>Ask seniors, share opportunities, announce campus projects, and preserve searchable answers.</p>
+          <h2>AlmaLink MNIT Campus Feed</h2>
+          <p>Share campus photos, short reels, project updates, and questions with students & alumni.</p>
         </div>
       </div>
 
-      <form onSubmit={handleCreate} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div className="row-between">
-          <strong>Create a Post</strong>
-          <select className="select" style={{ width: 155, padding: "5px 9px" }} value={postType} onChange={(e) => setPostType(e.target.value as FeedPost["post_type"])}>
-            <option value="update">Campus Update</option>
-            <option value="question">Question</option>
-            <option value="project">Project Highlight</option>
-            <option value="story">Alumni Story</option>
-          </select>
+      {/* Compact Instagram-style Create Bar */}
+      <div className="card" style={{ padding: "12px 14px" }}>
+        <div className="row" style={{ gap: 10 }}>
+          <button
+            type="button"
+            className="input"
+            onClick={() => setCreateMode("post")}
+            style={{
+              textAlign: "left",
+              color: "var(--muted)",
+              cursor: "pointer",
+              borderRadius: 999,
+              padding: "10px 14px",
+              flex: 1,
+            }}
+          >
+            Share a photo, video, or campus update...
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreateMode("post")}>
+            <ImagePlus size={15} /> Post
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setCreateMode("reel")}>
+            <Film size={15} /> Reel
+          </button>
         </div>
-        <input className="input" placeholder="Short headline (optional)" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <textarea className="textarea" rows={2} placeholder="Share an update, ask a question, or start a discussion..." value={body} onChange={(e) => setBody(e.target.value)} required />
-        <div className="row-between">
-          <input className="input" style={{ maxWidth: 260, padding: "6px 10px" }} placeholder="Tags (comma-separated, e.g. VLTC, DSA)" value={tagsText} onChange={(e) => setTagsText(e.target.value)} />
-          <button type="submit" className="btn btn-primary btn-sm"><Send size={14} /> Publish</button>
-        </div>
-      </form>
+      </div>
 
       {toast && <div className="pill verified" style={{ alignSelf: "flex-start" }}>{toast}</div>}
+      {reelCreatedNotice && (
+        <div className="row" style={{ gap: 8 }}>
+          <span className="pill verified">Reel published!</span>
+          <Link href="/reels" className="btn btn-sm btn-primary">Watch in Reels</Link>
+        </div>
+      )}
       {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
 
       <div className="row" style={{ flexWrap: "wrap" }}>
         {FILTER_TYPES.map((f) => (
-          <button key={f.id} type="button" onClick={() => setFilter(f.id)} className={`btn btn-sm${filter === f.id ? " btn-primary" : ""}`}>
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            className={`btn btn-sm${filter === f.id ? " btn-primary" : ""}`}
+          >
             {f.label}
           </button>
         ))}
@@ -194,77 +366,60 @@ export default function FeedPage() {
       {loading ? (
         <div className="card muted">Loading posts from API...</div>
       ) : posts.length === 0 ? (
-        <div className="card muted" style={{ textAlign: "center", padding: 32 }}>
-          No posts yet. Publish the first update above to kick off the conversation!
+        <div className="card muted" style={{ textAlign: "center", padding: 36 }}>
+          <ImagePlus size={28} style={{ opacity: 0.6, marginBottom: 8 }} />
+          <div>No posts yet. Tap <strong>+</strong> to share the first photo, video, or update!</div>
         </div>
       ) : (
         posts.map((p, idx) => (
           <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <article className="card">
-            <div className="row-between" style={{ marginBottom: 10 }}>
-              <div className="row">
-                <div className="avatar">{(p.author_name || "M").split(" ").map((s) => s[0]).join("").slice(0, 2)}</div>
-                <div>
-                  <div className="row" style={{ gap: 6 }}>
-                    <strong style={{ fontSize: 14 }}>{p.author_name}</strong>
-                    {p.author_verification.startsWith("verified") && (
-                      <span className="pill verified"><CheckCircle2 size={11} /> {p.author_verification === "verified_alumni" ? "Verified Alumni" : "Verified Student"}</span>
-                    )}
-                  </div>
-                  <div className="muted">{p.author_department || "Member"} · {new Date(p.created_at).toLocaleString()}</div>
-                </div>
-              </div>
-              <span className="pill tag">{p.post_type}</span>
-            </div>
-
-            {p.title && <h3 style={{ margin: "0 0 6px", fontSize: 16 }}>{p.title}</h3>}
-            <p style={{ margin: "0 0 10px", fontSize: 14, whiteSpace: "pre-wrap" }}>{p.body}</p>
-            {(p.tags || []).length > 0 && (
-              <div className="row" style={{ flexWrap: "wrap", marginBottom: 12 }}>
-                {p.tags.map((t) => <span key={t} className="pill tag">#{t}</span>)}
-              </div>
-            )}
-
-            <div className="divider" />
-            <div className="row-between">
-              <div className="row">
-                <button type="button" className="btn btn-sm" onClick={() => toggleLike(p.id)}>
-                  <Heart size={14} fill={p.is_liked ? "currentColor" : "none"} color={p.is_liked ? "var(--primary)" : "currentColor"} /> {p.likes_count}
-                </button>
-                <button type="button" className="btn btn-sm" onClick={() => toggleComments(p.id)}>
-                  <MessageCircle size={14} /> {p.comments_count}
-                </button>
-                <button type="button" className="btn btn-sm" onClick={() => toggleBookmark(p.id)}>
-                  <Bookmark size={14} fill={p.is_bookmarked ? "currentColor" : "none"} /> {p.is_bookmarked ? "Saved" : "Save"}
-                </button>
-              </div>
-              <div className="row">
-                {user?.id === p.author_id && (
-                  <button type="button" className="btn btn-sm" onClick={() => deletePost(p.id)}><Trash2 size={13} /> Delete</button>
-                )}
-                <button type="button" className="btn btn-sm" onClick={() => reportPost(p.id)}><Flag size={13} /> Report</button>
-              </div>
-            </div>
-
-            {openCommentsId === p.id && (
-              <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
-                {(comments[p.id] || []).map((c) => (
-                  <div key={c.id} style={{ marginBottom: 8, fontSize: 13 }}>
-                    <strong>{c.author_name}: </strong><span>{c.body}</span>
-                  </div>
-                ))}
-                <form onSubmit={(e) => submitComment(p.id, e)} className="row" style={{ marginTop: 8 }}>
-                  <input className="input" placeholder="Write a comment..." value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)} />
-                  <button type="submit" className="btn btn-primary btn-sm">Reply</button>
-                </form>
-              </div>
-            )}
-          </article>
+            <FeedPostCard
+              post={p}
+              isMine={user?.id === p.author_id}
+              commentsOpen={openCommentsId === p.id}
+              postComments={comments[p.id] || []}
+              commentDraft={commentDraft}
+              onLike={() => toggleLike(p.id)}
+              onBookmark={() => toggleBookmark(p.id)}
+              onToggleComments={() => toggleComments(p.id)}
+              onDraftChange={setCommentDraft}
+              onSubmitComment={(e) => submitComment(p.id, e)}
+              onDelete={() => deletePost(p.id)}
+              onReport={() => reportPost(p.id)}
+            />
             {((idx + 1) % 3 === 0 || (posts.length < 3 && idx === posts.length - 1)) && ads.length > 0 && (
               <SponsoredAdCard placement="feed_inline" ad={ads[Math.floor(idx / 3) % ads.length]} />
             )}
           </div>
         ))
+      )}
+
+      {user && (
+        <button
+          type="button"
+          className="fab-create"
+          onClick={() => setCreateMode("post")}
+          aria-label="Create post or reel"
+          title="Create post or reel"
+        >
+          <Plus size={26} strokeWidth={2.6} />
+        </button>
+      )}
+
+      {createMode && (
+        <CreateMediaModal
+          initialMode={createMode}
+          onClose={() => setCreateMode(null)}
+          onPostCreated={(created) => {
+            setPosts((prev) => [created, ...prev]);
+            setReelCreatedNotice(false);
+            notify("Post published!");
+          }}
+          onReelCreated={() => {
+            setReelCreatedNotice(true);
+            notify("Reel uploaded!");
+          }}
+        />
       )}
     </AppShell>
   );

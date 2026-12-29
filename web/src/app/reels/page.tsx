@@ -1,13 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Film, Heart, MapPin, MessageCircle, Pause, Play, Plus,
-  Trash2, Upload, Volume2, VolumeX, X,
+  Trash2, Volume2, VolumeX,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { CreateMediaModal, type CreateMode } from "@/components/CreateMediaModal";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { AdItem, ConversationItem, ReelItem } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
@@ -64,7 +66,6 @@ function ReelCard({
   function handleTap() {
     const now = Date.now();
     if (now - lastTapRef.current < 280) {
-      // Double-tap likes the reel like Instagram!
       if (!reel.is_liked) onLike();
       setHeartBurst(true);
       setTimeout(() => setHeartBurst(false), 650);
@@ -192,13 +193,9 @@ export default function ReelsPage() {
   const [ads, setAds] = useState<AdItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [muted, setMuted] = useState(true);
-  const [showUpload, setShowUpload] = useState(false);
-  const [caption, setCaption] = useState("");
-  const [campusSpot, setCampusSpot] = useState("");
-  const [videoUrl, setVideoUrl] = useState("");
-  const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [createMode, setCreateMode] = useState<CreateMode | null>(null);
   const [msg, setMsg] = useState("");
+  const [postCreatedNotice, setPostCreatedNotice] = useState(false);
   const [error, setError] = useState("");
 
   const loadReels = useCallback(async () => {
@@ -219,47 +216,6 @@ export default function ReelsPage() {
   }, [user]);
 
   useEffect(() => { loadReels(); }, [loadReels]);
-
-  async function handleUpload(e: React.FormEvent) {
-    e.preventDefault();
-    if (!videoFile && !videoUrl.trim()) {
-      setError("Choose a video file (.mp4/.webm/.mov) or paste a direct HTTPS video URL.");
-      return;
-    }
-    setUploading(true);
-    setError("");
-    setMsg("");
-    try {
-      let created: ReelItem;
-      if (videoFile) {
-        const fd = new FormData();
-        fd.append("video_file", videoFile);
-        fd.append("caption", caption.trim());
-        fd.append("campus_spot", campusSpot.trim());
-        created = await apiRequest<ReelItem>("/reels/", { method: "POST", body: fd });
-      } else {
-        created = await apiRequest<ReelItem>("/reels/", {
-          method: "POST",
-          body: JSON.stringify({
-            video_url: videoUrl.trim(),
-            caption: caption.trim(),
-            campus_spot: campusSpot.trim(),
-          }),
-        });
-      }
-      setReels((prev) => [created, ...prev]);
-      setCaption("");
-      setCampusSpot("");
-      setVideoUrl("");
-      setVideoFile(null);
-      setShowUpload(false);
-      setMsg("Reel uploaded!");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not upload reel.");
-    } finally {
-      setUploading(false);
-    }
-  }
 
   async function toggleLike(id: string) {
     try {
@@ -298,71 +254,26 @@ export default function ReelsPage() {
           <strong style={{ fontSize: 18 }}>MNIT Reels</strong>
           <div className="muted" style={{ fontSize: 12 }}>Swipe up · Tap to play/pause · Double-tap to like</div>
         </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowUpload((v) => !v)}>
-          <Plus size={15} /> Upload Reel
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreateMode("reel")}>
+          <Plus size={15} /> Create
         </button>
       </div>
 
       {msg && <div className="pill verified" style={{ alignSelf: "flex-start" }}>{msg}</div>}
-      {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
-
-      {showUpload && (
-        <div
-          style={{
-            position: "fixed", inset: 0, zIndex: 90,
-            background: "rgba(19,34,61,0.5)", backdropFilter: "blur(4px)",
-            display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
-          }}
-          onClick={() => setShowUpload(false)}
-        >
-          <form
-            onSubmit={handleUpload}
-            className="card"
-            onClick={(e) => e.stopPropagation()}
-            style={{ width: "100%", maxWidth: 440, display: "flex", flexDirection: "column", gap: 10 }}
-          >
-            <div className="row-between">
-              <div className="row" style={{ gap: 8 }}>
-                <Upload size={16} color="var(--primary)" />
-                <strong>Upload a Reel</strong>
-              </div>
-              <button type="button" className="icon-btn" onClick={() => setShowUpload(false)} aria-label="Close">
-                <X size={15} />
-              </button>
-            </div>
-            <label className="muted" style={{ fontSize: 12 }}>
-              <strong>Recommended (permanent):</strong> paste a direct HTTPS <code>.mp4</code> URL (e.g. from <code>web/public/reels/</code> or Cloudinary):
-            </label>
-            <input
-              className="input"
-              type="url"
-              placeholder="https://alma-link-mnit.vercel.app/reels/campus.mp4"
-              value={videoUrl}
-              onChange={(e) => setVideoUrl(e.target.value)}
-            />
-            <div className="muted" style={{ fontSize: 11.5 }}>
-              Or upload a file (.mp4/.webm/.mov, max 25 MB — note Render Free clears local files on restart):
-            </div>
-            <input
-              type="file"
-              accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
-              onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
-            />
-            <input className="input" placeholder="Caption (e.g. Sunset at VLTC)" maxLength={300} value={caption} onChange={(e) => setCaption(e.target.value)} />
-            <input className="input" placeholder="Campus spot (e.g. OAT, Prabha Bhawan)" maxLength={80} value={campusSpot} onChange={(e) => setCampusSpot(e.target.value)} />
-            <button type="submit" disabled={uploading} className="btn btn-primary">
-              {uploading ? "Uploading..." : "Publish Reel"}
-            </button>
-          </form>
+      {postCreatedNotice && (
+        <div className="row" style={{ gap: 8 }}>
+          <span className="pill verified">Post published to Campus Feed!</span>
+          <Link href="/feed" className="btn btn-sm btn-primary">View Feed</Link>
         </div>
       )}
+      {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
 
       {loading ? (
         <div className="card muted" style={{ textAlign: "center", padding: 36 }}>Loading reels...</div>
       ) : reels.length === 0 ? (
         <div className="card muted" style={{ textAlign: "center", padding: 36 }}>
           <Film size={28} style={{ marginBottom: 8, opacity: 0.6 }} />
-          <div>No reels uploaded yet. Tap <strong>Upload Reel</strong> to share the first video!</div>
+          <div>No reels uploaded yet. Tap <strong>+</strong> to share the first video or photo post!</div>
         </div>
       ) : (
         <div className="reels-feed">
@@ -385,6 +296,36 @@ export default function ReelsPage() {
             </div>
           ))}
         </div>
+      )}
+
+      {user && (
+        <button
+          type="button"
+          className="fab-create"
+          onClick={() => setCreateMode("reel")}
+          aria-label="Create reel or post"
+          title="Create reel or post"
+        >
+          <Plus size={26} strokeWidth={2.6} />
+        </button>
+      )}
+
+      {createMode && (
+        <CreateMediaModal
+          initialMode={createMode}
+          onClose={() => setCreateMode(null)}
+          onReelCreated={(created) => {
+            setReels((prev) => [created, ...prev]);
+            setPostCreatedNotice(false);
+            setMsg("Reel uploaded!");
+            setTimeout(() => setMsg(""), 2800);
+          }}
+          onPostCreated={() => {
+            setPostCreatedNotice(true);
+            setMsg("Post published!");
+            setTimeout(() => setMsg(""), 2800);
+          }}
+        />
       )}
     </AppShell>
   );

@@ -1,5 +1,454 @@
 package `in`.almalink.mnit.almalink_mnit
 
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    companion object {
+        private const val CHANNEL_NAME = "in.almalink.mnit/webview"
+        private const val VIEW_TYPE = "in.almalink.mnit/app_webview"
+        private const val FILE_CHOOSER_REQUEST_CODE = 4201
+    }
+
+    private var methodChannel: MethodChannel? = null
+    private var activeWebView: AlmaLinkWebView? = null
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
+        methodChannel = channel
+        channel.setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
+            val view = activeWebView
+            when (call.method) {
+                "loadUrl" -> {
+                    val url = call.argument<String>("url")
+                    if (view != null && !url.isNullOrBlank()) {
+                        view.load(url)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+                "reload" -> {
+                    view?.reload()
+                    result.success(view != null)
+                }
+                "handleBack" -> {
+                    result.success(view?.handleBack() ?: false)
+                }
+                "openExternal" -> {
+                    val url = call.argument<String>("url")
+                    if (!url.isNullOrBlank()) {
+                        result.success(openExternalUrl(url))
+                    } else {
+                        result.success(false)
+                    }
+                }
+                "evalJs" -> {
+                    val script = call.argument<String>("script")
+                    if (view != null && script != null) {
+                        view.evalJs(script)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        flutterEngine
+            .platformViewsController
+            .registry
+            .registerViewFactory(
+                VIEW_TYPE,
+                AlmaLinkWebViewFactory(this, channel) { created ->
+                    activeWebView?.dispose()
+                    activeWebView = created
+                }
+            )
+    }
+
+    internal fun launchFileChooser(
+        callback: ValueCallback<Array<Uri>>,
+        params: WebChromeClient.FileChooserParams?
+    ): Boolean {
+        pendingFileCallback?.onReceiveValue(null)
+        pendingFileCallback = callback
+
+        val acceptTypes = params?.acceptTypes
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+        val mimeTypes = acceptTypes.filter { it.contains("/") }.distinct()
+
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = if (mimeTypes.size == 1) mimeTypes[0] else "*/*"
+            if (mimeTypes.size > 1) {
+                putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+            }
+            if (params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+        }
+
+        return try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent.createChooser(intent, "Select photo or video"),
+                FILE_CHOOSER_REQUEST_CODE
+            )
+            true
+        } catch (_: ActivityNotFoundException) {
+            pendingFileCallback?.onReceiveValue(null)
+            pendingFileCallback = null
+            false
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != FILE_CHOOSER_REQUEST_CODE) return
+
+        val callback = pendingFileCallback ?: return
+        pendingFileCallback = null
+
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            callback.onReceiveValue(null)
+            return
+        }
+
+        val clipData = data.clipData
+        val uris = if (clipData != null && clipData.itemCount > 0) {
+            Array(clipData.itemCount) { i -> clipData.getItemAt(i).uri }
+        } else {
+            WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+        }
+        callback.onReceiveValue(uris)
+    }
+
+    internal fun openExternalUrl(rawUrl: String): Boolean {
+        val uri = try {
+            Uri.parse(rawUrl.trim())
+        } catch (_: Exception) {
+            return false
+        }
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme !in setOf("http", "https", "mailto", "tel", "sms", "whatsapp")) {
+            return false
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+    }
+
+    override fun onDestroy() {
+        pendingFileCallback?.onReceiveValue(null)
+        pendingFileCallback = null
+        activeWebView?.dispose()
+        activeWebView = null
+        super.onDestroy()
+    }
+}
+
+private class AlmaLinkWebViewFactory(
+    private val activity: MainActivity,
+    private val channel: MethodChannel,
+    private val onCreated: (AlmaLinkWebView) -> Unit
+) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+        val params = args as? Map<*, *>
+        val initialUrl = (params?.get("url") as? String)?.trim()
+            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            ?: "https://alma-link-mnit.vercel.app"
+        val created = AlmaLinkWebView(activity, channel, initialUrl)
+        onCreated(created)
+        return created
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private class AlmaLinkWebView(
+    private val activity: MainActivity,
+    private val channel: MethodChannel,
+    private val initialUrl: String
+) : PlatformView {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val allowedOrigin = originOf(initialUrl)
+    private val allowedHosts = buildSet {
+        Uri.parse(initialUrl).host?.lowercase()?.let { add(it) }
+        add("almalink-mnit.onrender.com")
+    }
+
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private val webView: WebView = WebView(activity)
+
+    init {
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            allowFileAccess = false
+            allowContentAccess = true
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportZoom(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            cacheMode = WebSettings.LOAD_DEFAULT
+        }
+
+        webView.addJavascriptInterface(NativeBridge(), "AlmaLinkNative")
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val req = request ?: return false
+                if (!req.isForMainFrame) return false
+                val uri = req.url ?: return false
+                val scheme = uri.scheme?.lowercase() ?: return true
+                val host = uri.host?.lowercase() ?: ""
+                if ((scheme == "http" || scheme == "https") && host in allowedHosts) {
+                    return false
+                }
+                activity.openExternalUrl(uri.toString())
+                return true
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                notifyFlutter("onPageStarted", mapOf("url" to (url ?: "")))
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                CookieManager.getInstance().flush()
+                notifyFlutter("onPageFinished", mapOf("url" to (url ?: "")))
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame != true || error == null) return
+                val desc = error.description?.toString() ?: "Unable to load page"
+                if (desc.contains("ERR_ABORTED", ignoreCase = true)) return
+                notifyFlutter(
+                    "onError",
+                    mapOf("code" to error.errorCode, "message" to desc)
+                )
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                super.onProgressChanged(view, newProgress)
+                notifyFlutter("onProgress", mapOf("progress" to newProgress))
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                if (filePathCallback == null) return false
+                return activity.launchFileChooser(filePathCallback, fileChooserParams)
+            }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val tempWebView = WebView(activity)
+                tempWebView.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
+                        val target = request?.url?.toString()
+                        if (!target.isNullOrBlank()) {
+                            activity.openExternalUrl(target)
+                        }
+                        v?.destroy()
+                        return true
+                    }
+                }
+                transport.webView = tempWebView
+                resultMsg.sendToTarget()
+                return true
+            }
+
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view == null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                if (customView != null) {
+                    hideCustomView()
+                }
+                customView = view
+                customViewCallback = callback
+                val decor = activity.window.decorView as FrameLayout
+                decor.addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    activity.window.insetsController?.hide(android.view.WindowInsets.Type.systemBars())
+                }
+            }
+
+            override fun onHideCustomView() {
+                hideCustomView()
+            }
+        }
+
+        webView.loadUrl(initialUrl)
+    }
+
+    private fun hideCustomView() {
+        val view = customView ?: return
+        val decor = activity.window.decorView as FrameLayout
+        decor.removeView(view)
+        customView = null
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.window.insetsController?.show(android.view.WindowInsets.Type.systemBars())
+        }
+    }
+
+    fun load(url: String) {
+        webView.loadUrl(url)
+    }
+
+    fun reload() {
+        webView.reload()
+    }
+
+    fun evalJs(script: String) {
+        webView.evaluateJavascript(script, null)
+    }
+
+    fun handleBack(): Boolean {
+        if (customView != null) {
+            hideCustomView()
+            return true
+        }
+        if (webView.canGoBack()) {
+            webView.goBack()
+            return true
+        }
+        return false
+    }
+
+    private fun isAllowedOrigin(url: String?): Boolean {
+        if (url.isNullOrBlank() || allowedOrigin == null) return false
+        return originOf(url) == allowedOrigin
+    }
+
+    private fun originOf(rawUrl: String): String? {
+        return try {
+            val uri = Uri.parse(rawUrl)
+            val scheme = uri.scheme?.lowercase() ?: return null
+            val host = uri.host?.lowercase() ?: return null
+            val port = when {
+                uri.port != -1 -> uri.port
+                scheme == "https" -> 443
+                scheme == "http" -> 80
+                else -> return null
+            }
+            "$scheme://$host:$port"
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun notifyFlutter(method: String, args: Map<String, Any>) {
+        mainHandler.post {
+            channel.invokeMethod(method, args)
+        }
+    }
+
+    inner class NativeBridge {
+        @JavascriptInterface
+        fun signInWithGoogle() {
+            mainHandler.post {
+                if (!isAllowedOrigin(webView.url)) return@post
+                channel.invokeMethod("onGoogleSignInRequested", null)
+            }
+        }
+
+        @JavascriptInterface
+        fun openExternal(url: String?) {
+            if (url.isNullOrBlank()) return
+            mainHandler.post {
+                if (!isAllowedOrigin(webView.url)) return@post
+                activity.openExternalUrl(url)
+            }
+        }
+    }
+
+    override fun getView(): View = webView
+
+    override fun dispose() {
+        hideCustomView()
+        CookieManager.getInstance().flush()
+        webView.stopLoading()
+        webView.removeJavascriptInterface("AlmaLinkNative")
+        webView.destroy()
+    }
+}
