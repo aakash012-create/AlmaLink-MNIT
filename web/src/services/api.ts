@@ -1,6 +1,15 @@
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1").replace(/\/$/, "");
 const WS_BASE = (process.env.NEXT_PUBLIC_WS_BASE_URL || "ws://localhost:8000/ws/chat").replace(/\/$/, "");
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 export function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem("almalink_access");
@@ -21,6 +30,7 @@ export function clearTokens() {
   if (typeof window === "undefined") return;
   localStorage.removeItem("almalink_access");
   localStorage.removeItem("almalink_refresh");
+  localStorage.removeItem("almalink_cached_auth");
 }
 
 export function wsChatUrl(conversationId: string): string {
@@ -28,29 +38,45 @@ export function wsChatUrl(conversationId: string): string {
   return `${WS_BASE}/${conversationId}/?token=${encodeURIComponent(token)}`;
 }
 
-async function tryRefreshToken(): Promise<boolean> {
-  const refresh = getRefreshToken();
-  if (!refresh) return false;
-  try {
-    const res = await fetch(`${API_BASE}/auth/refresh/`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh }),
-    });
-    if (!res.ok) {
-      clearTokens();
-      return false;
+// Single-flight lock so concurrent 401s share ONE refresh request instead of racing
+// against ROTATE_REFRESH_TOKENS + BLACKLIST_AFTER_ROTATION and logging the user out.
+let activeRefreshPromise: Promise<"ok" | "invalid" | "transient"> | null = null;
+
+async function tryRefreshToken(): Promise<"ok" | "invalid" | "transient"> {
+  if (activeRefreshPromise) return activeRefreshPromise;
+
+  activeRefreshPromise = (async () => {
+    const refresh = getRefreshToken();
+    if (!refresh) return "invalid";
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh }),
+      });
+      if (res.status === 401 || res.status === 403 || res.status === 400) {
+        clearTokens();
+        return "invalid";
+      }
+      if (!res.ok) {
+        // Server waking up (502/503/504) or temporary error — keep session tokens!
+        return "transient";
+      }
+      const data = (await res.json()) as { access?: string; refresh?: string };
+      if (!data.access) {
+        return "transient";
+      }
+      saveTokens(data.access, data.refresh || refresh);
+      return "ok";
+    } catch {
+      // Network hiccup or Render cold start — do NOT clear stored tokens.
+      return "transient";
+    } finally {
+      activeRefreshPromise = null;
     }
-    const data = (await res.json()) as { access?: string; refresh?: string };
-    if (!data.access) {
-      clearTokens();
-      return false;
-    }
-    saveTokens(data.access, data.refresh || refresh);
-    return true;
-  } catch {
-    return false;
-  }
+  })();
+
+  return activeRefreshPromise;
 }
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}, _retried = false): Promise<T> {
@@ -67,13 +93,16 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, _retri
     res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   } catch {
     throw new Error(
-      `Cannot reach the backend API at ${API_BASE}. Make sure the backend server is running on port 8000 (use start-dev.ps1 or start-phone.ps1) and check CORS / .env.local.`
+      `Cannot reach the backend API at ${API_BASE}. Make sure the server is awake and check your internet connection.`
     );
   }
 
-  if (res.status === 401 && !_retried && !path.startsWith("/auth/")) {
-    const refreshed = await tryRefreshToken();
-    if (refreshed) return apiRequest<T>(path, init, true);
+  if (res.status === 401 && !_retried && !path.startsWith("/auth/refresh/") && !path.startsWith("/auth/login/")) {
+    const refreshState = await tryRefreshToken();
+    if (refreshState === "ok") return apiRequest<T>(path, init, true);
+    if (refreshState === "transient") {
+      throw new ApiError("Server is waking up. Please try again in a moment.", 503);
+    }
   }
 
   if (!res.ok) {
@@ -89,7 +118,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, _retri
     } catch {
       // keep default HTTP message
     }
-    throw new Error(msg);
+    throw new ApiError(msg, res.status);
   }
 
   if (res.status === 204) return undefined as T;

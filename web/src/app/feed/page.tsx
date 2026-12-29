@@ -1,16 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Bookmark, CheckCircle2, Film, Flag, Heart, ImagePlus,
-  MessageCircle, Plus, Trash2,
+  Bookmark, CheckCircle2, Flag, Heart, ImagePlus,
+  MessageCircle, MessageSquare, Plus, Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
-import { CreateMediaModal, type CreateMode } from "@/components/CreateMediaModal";
+import { CreateMediaModal } from "@/components/CreateMediaModal";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
-import type { AdItem, FeedPost } from "@/lib/types";
+import type { AdItem, ConversationItem, FeedPost } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
 interface PostComment {
@@ -37,6 +38,7 @@ function FeedPostCard({
   postComments,
   commentDraft,
   onLike,
+  onMessageAuthor,
   onBookmark,
   onToggleComments,
   onDraftChange,
@@ -50,6 +52,7 @@ function FeedPostCard({
   postComments: PostComment[];
   commentDraft: string;
   onLike: () => void;
+  onMessageAuthor: () => void;
   onBookmark: () => void;
   onToggleComments: () => void;
   onDraftChange: (v: string) => void;
@@ -134,6 +137,12 @@ function FeedPostCard({
             <MessageCircle size={22} />
             {post.comments_count > 0 && <span>{post.comments_count}</span>}
           </button>
+          {!isMine && (
+            <button type="button" className="ig-icon-action" onClick={onMessageAuthor} aria-label="Message author">
+              <MessageSquare size={20} />
+              <span>Message</span>
+            </button>
+          )}
         </div>
         <div className="row" style={{ gap: 4 }}>
           {isMine && (
@@ -198,13 +207,13 @@ function FeedPostCard({
 
 export default function FeedPage() {
   const { user } = useAuth();
+  const router = useRouter();
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [ads, setAds] = useState<AdItem[]>([]);
   const [filter, setFilter] = useState("all");
-  const [createMode, setCreateMode] = useState<CreateMode | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState("");
-  const [reelCreatedNotice, setReelCreatedNotice] = useState(false);
   const [error, setError] = useState("");
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<string, PostComment[]>>({});
@@ -242,6 +251,18 @@ export default function FeedPage() {
       setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, is_liked: res.liked, likes_count: res.likes_count } : p)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update like.");
+    }
+  }
+
+  async function messageAuthor(authorId: string) {
+    try {
+      const conv = await apiRequest<ConversationItem>("/conversations/", {
+        method: "POST",
+        body: JSON.stringify({ recipient_id: authorId }),
+      });
+      router.push(`/messages?chat=${conv.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open chat.");
     }
   }
 
@@ -310,44 +331,32 @@ export default function FeedPage() {
         <div className="overlay-content">
           <span className="pill">Core Feed · VLTC</span>
           <h2>AlmaLink MNIT Campus Feed</h2>
-          <p>Share campus photos, short reels, project updates, and questions with students & alumni.</p>
+          <p>Share campus photos, updates, and message students & alumni directly.</p>
         </div>
       </div>
 
-      {/* Compact Instagram-style Create Bar */}
+      {/* Clean Post & Message Bar */}
       <div className="card" style={{ padding: "12px 14px" }}>
         <div className="row" style={{ gap: 10 }}>
           <button
             type="button"
-            className="input"
-            onClick={() => setCreateMode("post")}
-            style={{
-              textAlign: "left",
-              color: "var(--muted)",
-              cursor: "pointer",
-              borderRadius: 999,
-              padding: "10px 14px",
-              flex: 1,
-            }}
+            className="btn btn-primary"
+            style={{ flex: 1, justifyContent: "center" }}
+            onClick={() => setShowCreate(true)}
           >
-            Share a photo, video, or campus update...
+            <ImagePlus size={16} /> Post
           </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreateMode("post")}>
-            <ImagePlus size={15} /> Post
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => setCreateMode("reel")}>
-            <Film size={15} /> Reel
-          </button>
+          <Link
+            href="/messages"
+            className="btn"
+            style={{ flex: 1, justifyContent: "center" }}
+          >
+            <MessageSquare size={16} /> Message
+          </Link>
         </div>
       </div>
 
       {toast && <div className="pill verified" style={{ alignSelf: "flex-start" }}>{toast}</div>}
-      {reelCreatedNotice && (
-        <div className="row" style={{ gap: 8 }}>
-          <span className="pill verified">Reel published!</span>
-          <Link href="/reels" className="btn btn-sm btn-primary">Watch in Reels</Link>
-        </div>
-      )}
       {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
 
       <div className="row" style={{ flexWrap: "wrap" }}>
@@ -368,7 +377,7 @@ export default function FeedPage() {
       ) : posts.length === 0 ? (
         <div className="card muted" style={{ textAlign: "center", padding: 36 }}>
           <ImagePlus size={28} style={{ opacity: 0.6, marginBottom: 8 }} />
-          <div>No posts yet. Tap <strong>+</strong> to share the first photo, video, or update!</div>
+          <div>No posts yet. Tap <strong>Post</strong> to share the first photo, video, or update!</div>
         </div>
       ) : (
         posts.map((p, idx) => (
@@ -380,6 +389,7 @@ export default function FeedPage() {
               postComments={comments[p.id] || []}
               commentDraft={commentDraft}
               onLike={() => toggleLike(p.id)}
+              onMessageAuthor={() => messageAuthor(p.author_id)}
               onBookmark={() => toggleBookmark(p.id)}
               onToggleComments={() => toggleComments(p.id)}
               onDraftChange={setCommentDraft}
@@ -398,26 +408,22 @@ export default function FeedPage() {
         <button
           type="button"
           className="fab-create"
-          onClick={() => setCreateMode("post")}
-          aria-label="Create post or reel"
-          title="Create post or reel"
+          onClick={() => setShowCreate(true)}
+          aria-label="Create post"
+          title="Create post"
         >
           <Plus size={26} strokeWidth={2.6} />
         </button>
       )}
 
-      {createMode && (
+      {showCreate && (
         <CreateMediaModal
-          initialMode={createMode}
-          onClose={() => setCreateMode(null)}
+          initialMode="post"
+          showModeTabs={false}
+          onClose={() => setShowCreate(false)}
           onPostCreated={(created) => {
             setPosts((prev) => [created, ...prev]);
-            setReelCreatedNotice(false);
             notify("Post published!");
-          }}
-          onReelCreated={() => {
-            setReelCreatedNotice(true);
-            notify("Reel uploaded!");
           }}
         />
       )}

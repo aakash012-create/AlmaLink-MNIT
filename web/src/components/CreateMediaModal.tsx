@@ -21,12 +21,19 @@ function inferIsVideo(url: string): boolean {
 
 interface Props {
   initialMode: CreateMode;
+  showModeTabs?: boolean;
   onClose: () => void;
   onPostCreated?: (post: FeedPost) => void;
   onReelCreated?: (reel: ReelItem) => void;
 }
 
-export function CreateMediaModal({ initialMode, onClose, onPostCreated, onReelCreated }: Props) {
+export function CreateMediaModal({
+  initialMode,
+  showModeTabs = true,
+  onClose,
+  onPostCreated,
+  onReelCreated,
+}: Props) {
   const [mode, setMode] = useState<CreateMode>(initialMode);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -190,26 +197,28 @@ export function CreateMediaModal({ initialMode, onClose, onPostCreated, onReelCr
           </button>
         </div>
 
-        <div className="ig-mode-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "post"}
-            className={`ig-mode-tab${mode === "post" ? " active" : ""}`}
-            onClick={() => switchMode("post")}
-          >
-            <ImagePlus size={15} /> Post
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "reel"}
-            className={`ig-mode-tab${mode === "reel" ? " active" : ""}`}
-            onClick={() => switchMode("reel")}
-          >
-            <Film size={15} /> Reel
-          </button>
-        </div>
+        {showModeTabs && (
+          <div className="ig-mode-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "post"}
+              className={`ig-mode-tab${mode === "post" ? " active" : ""}`}
+              onClick={() => switchMode("post")}
+            >
+              <ImagePlus size={15} /> Post
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "reel"}
+              className={`ig-mode-tab${mode === "reel" ? " active" : ""}`}
+              onClick={() => switchMode("reel")}
+            >
+              <Film size={15} /> Reel
+            </button>
+          </div>
+        )}
 
         <div className="ig-modal-body">
           {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}

@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { MemberProfile, UserRole, VerificationStatus } from "@/lib/types";
-import { apiRequest, clearTokens, getAccessToken, logoutSession } from "@/services/api";
+import { ApiError, apiRequest, clearTokens, getAccessToken, logoutSession } from "@/services/api";
 
 export interface AuthUser {
   id: string;
@@ -26,6 +26,8 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
 }
 
+const CACHE_KEY = "almalink_cached_auth";
+
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   profile: null,
@@ -47,6 +49,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
+
+    // Hydrate cached user/profile immediately for instant startup while refreshing in background.
+    try {
+      const cached = localStorage.getItem(CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached) as { user?: AuthUser; profile?: MemberProfile };
+        if (parsed.user) setUser((prev) => prev || parsed.user || null);
+        if (parsed.profile) setProfile((prev) => prev || parsed.profile || null);
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+
     try {
       const [me, prof] = await Promise.all([
         apiRequest<AuthUser>("/auth/me/"),
@@ -54,10 +69,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ]);
       setUser(me);
       setProfile(prof);
-    } catch {
-      clearTokens();
-      setUser(null);
-      setProfile(null);
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ user: me, profile: prof }));
+      } catch {
+        // ignore storage quota errors
+      }
+    } catch (err) {
+      // Only log the user out on a genuine 401/403 (expired/revoked session).
+      // Never wipe tokens on network hiccups or Render cold-start 502/503 responses.
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        clearTokens();
+        setUser(null);
+        setProfile(null);
+      }
     } finally {
       setLoading(false);
     }
