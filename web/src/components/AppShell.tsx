@@ -92,7 +92,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
   return (
     <>
       <header className="topbar">
-        <Link href="/" className="brand-link">
+        <Link href={user ? "/messages" : "/"} className="brand-link">
           <span className="brand-icon">A</span>
           <span>AlmaLink MNIT</span>
         </Link>

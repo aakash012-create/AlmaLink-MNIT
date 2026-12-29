@@ -18,7 +18,7 @@ function isCollegeDomain(email: string): boolean {
 
 export function LandingClient({ initialModal = null }: { initialModal?: "login" | "register" | null }) {
   const router = useRouter();
-  const { refreshAuth } = useAuth();
+  const { user, loading: authLoading, refreshAuth } = useAuth();
   const [modal, setModal] = useState<ModalMode>(initialModal);
 
   const [email, setEmail] = useState("");
@@ -35,6 +35,12 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
   const [error, setError] = useState("");
 
   const nonCollege = email.includes("@") && !isCollegeDomain(email);
+
+  useEffect(() => {
+    if (!authLoading && user && modal !== "verify" && modal !== "pending") {
+      router.replace("/messages");
+    }
+  }, [authLoading, user, modal, router]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {

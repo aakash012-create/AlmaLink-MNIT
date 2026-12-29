@@ -10,6 +10,21 @@ export class ApiError extends Error {
   }
 }
 
+const PUBLIC_AUTH_PREFIXES = [
+  "/auth/config/",
+  "/auth/login/",
+  "/auth/register/",
+  "/auth/google/",
+  "/auth/refresh/",
+  "/auth/verify-email/",
+  "/auth/resend-otp/",
+  "/auth/password-reset/",
+];
+
+function isPublicAuthPath(path: string): boolean {
+  return PUBLIC_AUTH_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
 export function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem("almalink_access");
@@ -80,7 +95,8 @@ async function tryRefreshToken(): Promise<"ok" | "invalid" | "transient"> {
 }
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}, _retried = false): Promise<T> {
-  const token = getAccessToken();
+  const isPublicAuth = isPublicAuthPath(path);
+  const token = isPublicAuth ? null : getAccessToken();
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
@@ -97,7 +113,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, _retri
     );
   }
 
-  if (res.status === 401 && !_retried && !path.startsWith("/auth/refresh/") && !path.startsWith("/auth/login/")) {
+  if (res.status === 401 && !_retried && !isPublicAuth) {
     const refreshState = await tryRefreshToken();
     if (refreshState === "ok") return apiRequest<T>(path, init, true);
     if (refreshState === "transient") {

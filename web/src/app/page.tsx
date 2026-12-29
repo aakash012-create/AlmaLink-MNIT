@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { RedirectIfAuthenticated } from "@/components/RedirectIfAuthenticated";
 
 export default function LandingPage() {
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <RedirectIfAuthenticated />
       <header className="topbar">
         <Link href="/" className="brand-link">
           <span className="brand-icon">A</span>
