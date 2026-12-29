@@ -24,6 +24,14 @@ class NotificationReadView(APIView):
         return Response(NotificationSerializer(notif).data)
 
 
+class NotificationMarkAllReadView(APIView):
+    def post(self, request):
+        count = Notification.objects.filter(recipient=request.user, read_at__isnull=True).update(
+            read_at=timezone.now()
+        )
+        return Response({"marked_read": count}, status=status.HTTP_200_OK)
+
+
 class RegisterDeviceTokenView(APIView):
     def post(self, request):
         token = (request.data.get("token") or "").strip()

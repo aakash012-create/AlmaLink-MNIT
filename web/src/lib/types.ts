@@ -95,16 +95,17 @@ export interface OpportunityItem {
 export interface ConversationItem {
   id: string;
   is_group?: boolean;
+  is_broadcast?: boolean;
   name?: string;
   created_by?: string | null;
   is_request: boolean;
-  members: { user_id: string; display_name: string; accepted: boolean; is_admin?: boolean }[];
+  members: { user_id: string; display_name: string; accepted: boolean; is_admin?: boolean; is_muted?: boolean }[];
   last_message: { sender_name: string; body: string; created_at: string } | null;
 }
 
 export interface ChatAttachment {
   id: string;
-  kind: "image" | "gif" | "video" | "file";
+  kind: "image" | "video" | "file";
   file_name: string;
   content_type: string;
   size_bytes: number;
@@ -115,7 +116,7 @@ export interface ReplyPreview {
   id: string;
   sender_name: string;
   body: string;
-  kind: "image" | "gif" | "video" | "file" | null;
+  kind: "image" | "video" | "file" | null;
   is_deleted: boolean;
 }
 

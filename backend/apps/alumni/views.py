@@ -3,6 +3,7 @@ from rest_framework import generics
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import User
 from .models import AlumniProfile
 from .serializers import AlumniProfileSerializer
 
@@ -11,9 +12,17 @@ class AlumniDirectoryView(generics.ListAPIView):
     serializer_class = AlumniProfileSerializer
 
     def get_queryset(self):
-        qs = AlumniProfile.objects.select_related("user", "user__profile").prefetch_related("experiences").filter(
-            user__is_active=True
-        ).order_by("-user__profile__graduation_year", "user__profile__display_name")
+        # Show ONLY real alumni (role='alumni' or approved 'verified_alumni'), never regular students.
+        qs = (
+            AlumniProfile.objects.select_related("user", "user__profile")
+            .prefetch_related("experiences")
+            .filter(user__is_active=True)
+            .filter(
+                Q(user__role=User.Role.ALUMNI)
+                | Q(user__verification_status=User.VerificationStatus.VERIFIED_ALUMNI)
+            )
+            .order_by("-user__profile__graduation_year", "user__profile__display_name")
+        )
         q = self.request.query_params.get("q", "").strip()
         dept = self.request.query_params.get("department", "").strip()
         grad_year = self.request.query_params.get("graduation_year", "").strip()
@@ -33,7 +42,25 @@ class AlumniDirectoryView(generics.ListAPIView):
 
 class OwnAlumniProfileView(APIView):
     def get(self, request):
-        obj, _ = AlumniProfile.objects.get_or_create(user=request.user)
+        # Do NOT create a blank AlumniProfile just from visiting /alumni!
+        obj = AlumniProfile.objects.filter(user=request.user).first()
+        if not obj:
+            return Response({
+                "id": "",
+                "user_id": str(request.user.id),
+                "display_name": getattr(getattr(request.user, "profile", None), "display_name", ""),
+                "department": getattr(getattr(request.user, "profile", None), "department", ""),
+                "graduation_year": getattr(getattr(request.user, "profile", None), "graduation_year", None),
+                "verification_status": request.user.verification_status,
+                "current_company": "",
+                "current_role": "",
+                "location": "",
+                "linkedin_url": "",
+                "career_story": "",
+                "open_to_mentor": False,
+                "open_to_refer": False,
+                "experiences": [],
+            })
         return Response(AlumniProfileSerializer(obj).data)
 
     def patch(self, request):

@@ -69,7 +69,6 @@ class MessageSerializer(serializers.ModelSerializer):
             if not snippet and first_att:
                 snippet = {
                     "image": "Photo",
-                    "gif": "GIF",
                     "video": "Video",
                 }.get(first_att.kind, first_att.file_name or "File")
         return {
@@ -87,7 +86,7 @@ class ConversationMemberSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ConversationMember
-        fields = ("user_id", "display_name", "accepted", "is_admin")
+        fields = ("user_id", "display_name", "accepted", "is_admin", "is_muted")
 
 
 class ConversationSerializer(serializers.ModelSerializer):
@@ -96,7 +95,10 @@ class ConversationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Conversation
-        fields = ("id", "is_group", "name", "created_by", "is_request", "members", "last_message", "updated_at")
+        fields = (
+            "id", "is_group", "is_broadcast", "name", "created_by",
+            "is_request", "members", "last_message", "updated_at",
+        )
 
     def get_last_message(self, obj: Conversation):
         msg = obj.messages.select_related("sender__profile").prefetch_related("attachments").order_by("-created_at").first()
@@ -111,7 +113,6 @@ class ConversationSerializer(serializers.ModelSerializer):
             if first_att:
                 body_preview = {
                     "image": "Photo",
-                    "gif": "GIF",
                     "video": "Video",
                 }.get(first_att.kind, first_att.file_name or "File")
             else:

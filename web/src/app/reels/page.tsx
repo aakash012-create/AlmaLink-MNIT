@@ -252,7 +252,7 @@ export default function ReelsPage() {
       <div className="row-between" style={{ padding: "2px 4px" }}>
         <div>
           <strong style={{ fontSize: 18 }}>MNIT Reels</strong>
-          <div className="muted" style={{ fontSize: 12 }}>Swipe up · Tap to play/pause · Double-tap to like</div>
+          
         </div>
         <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreateMode("reel")}>
           <Plus size={15} /> Create

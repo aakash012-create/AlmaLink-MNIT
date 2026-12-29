@@ -39,13 +39,30 @@ export default function NotificationsPage() {
     }
   }
 
+  async function markAllRead() {
+    try {
+      await apiRequest("/notifications/read-all/", { method: "POST" });
+      const now = new Date().toISOString();
+      setItems((prev) => prev.map((n) => (n.read_at ? n : { ...n, read_at: now })));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to mark all read.");
+    }
+  }
+
+  const hasUnread = items.some((n) => !n.read_at);
+
   return (
     <AppShell>
       <div className="card">
-        <h2 style={{ marginTop: 0 }}>Notifications</h2>
+        <div className="row-between" style={{ marginBottom: 10 }}>
+          <h2 style={{ margin: 0 }}>Notifications</h2>
+          {hasUnread && (
+            <button type="button" className="btn btn-sm" onClick={markAllRead}>Mark all read</button>
+          )}
+        </div>
         {error && <div className="pill pending" style={{ marginBottom: 10 }}>{error}</div>}
         {items.length === 0 ? (
-          <p className="muted">No notifications yet.</p>
+          <p className="muted">No notifications yet. New DMs, group messages, and All MNIT Broadcasts will appear here.</p>
         ) : (
           items.map((n) => (
             <div key={n.id} className="row-between" style={{ padding: "12px 0", borderTop: "1px solid var(--border)" }}>

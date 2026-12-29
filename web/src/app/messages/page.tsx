@@ -3,8 +3,8 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  ArrowLeft, Check, CornerUpLeft, Download, FileText, Film, ImagePlus,
-  LogOut, MessageSquarePlus, Paperclip, Pencil, Search, Send, Trash2,
+  ArrowLeft, Bell, BellOff, Check, CornerUpLeft, Download, FileText, Film, ImagePlus,
+  LogOut, Megaphone, MessageSquarePlus, Paperclip, Pencil, Search, Send, Trash2,
   UserPlus, Users, X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -42,10 +42,8 @@ function ChatsContent() {
   const [wsLive, setWsLive] = useState(false);
   const [error, setError] = useState("");
 
-  // Attachments, GIF, Reply, Edit state
+  // Attachments, Reply, Edit state
   const [showAttachMenu, setShowAttachMenu] = useState(false);
-  const [showGifBar, setShowGifBar] = useState(false);
-  const [gifUrl, setGifUrl] = useState("");
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingFilePreview, setPendingFilePreview] = useState("");
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
@@ -99,8 +97,6 @@ function ChatsContent() {
     setReplyingTo(null);
     setEditingMsg(null);
     setShowAttachMenu(false);
-    setShowGifBar(false);
-    setGifUrl("");
     clearPendingFile();
     if (!user || !activeId) { setMessages([]); return; }
     let alive = true;
@@ -166,7 +162,6 @@ function ChatsContent() {
     setError("");
     setEditingMsg(null);
     setShowAttachMenu(false);
-    setShowGifBar(false);
     if (pendingFilePreview) URL.revokeObjectURL(pendingFilePreview);
     setPendingFile(file);
     if (file.type.startsWith("image/") || file.type.startsWith("video/")) {
@@ -257,34 +252,6 @@ function ChatsContent() {
     }
   }
 
-  async function sendGifLink(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeId || !gifUrl.trim()) return;
-    setSending(true);
-    setError("");
-    try {
-      const saved = await apiRequest<ChatMessage>(`/conversations/${activeId}/messages/`, {
-        method: "POST",
-        body: JSON.stringify({
-          file_url: gifUrl.trim(),
-          kind: "gif",
-          body: draft.trim(),
-          reply_to: replyingTo?.id || null,
-        }),
-      });
-      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
-      setGifUrl("");
-      setDraft("");
-      setReplyingTo(null);
-      setShowGifBar(false);
-      loadConvs();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send GIF.");
-    } finally {
-      setSending(false);
-    }
-  }
-
   async function sendMsg(e: React.FormEvent) {
     e.preventDefault();
     if (!activeId || sending) return;
@@ -312,7 +279,7 @@ function ChatsContent() {
       return;
     }
 
-    // Upload photo / GIF / video / file
+    // Upload photo / video / file
     if (pendingFile) {
       setSending(true);
       try {
@@ -383,7 +350,6 @@ function ChatsContent() {
     clearPendingFile();
     setReplyingTo(null);
     setShowAttachMenu(false);
-    setShowGifBar(false);
     setEditingMsg(msg);
     setDraft(msg.body || "");
   }
@@ -393,16 +359,49 @@ function ChatsContent() {
     setReplyingTo(msg);
   }
 
+  async function toggleMute(convId: string) {
+    setError("");
+    try {
+      const updated = await apiRequest<ConversationItem>(`/conversations/${convId}/mute/`, {
+        method: "POST",
+      });
+      setConvs((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update mute setting.");
+    }
+  }
+
+  function openBroadcast() {
+    const bc = convs.find((c) => c.is_broadcast);
+    if (!bc) return;
+    setShowNewChat(false);
+    setActiveId(bc.id);
+    setMobileShowThread(true);
+  }
+
   function toggleSelection(id: string, list: string[], setter: (v: string[]) => void) {
     setter(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   }
 
+  const broadcastConv = convs.find((c) => c.is_broadcast) || null;
   const activeConv = convs.find((c) => c.id === activeId) || null;
-  const isGroup = Boolean(activeConv?.is_group);
-  const activePeer = !isGroup ? activeConv?.members.find((m) => m.user_id !== user?.id) || null : null;
+  const isBroadcast = Boolean(activeConv?.is_broadcast);
+  const isGroup = Boolean(activeConv?.is_group && !isBroadcast);
+  const activePeer = !isGroup && !isBroadcast ? activeConv?.members.find((m) => m.user_id !== user?.id) || null : null;
   const activeMyMember = activeConv?.members.find((m) => m.user_id === user?.id) || null;
+  const isMuted = Boolean(activeMyMember?.is_muted);
+  const isPlatformAdmin = Boolean(
+    user?.is_superuser || user?.role === "admin" || user?.role === "moderator"
+  );
+  const canSendInActive = !isBroadcast || isPlatformAdmin || Boolean(activeMyMember?.is_admin);
   const isGroupAdmin = Boolean(isGroup && (activeMyMember?.is_admin || activeConv?.created_by === user?.id));
-  const activeTitle = activeConv ? (isGroup ? activeConv.name || "Group Chat" : activePeer?.display_name || "Member") : "";
+  const activeTitle = activeConv
+    ? isBroadcast
+      ? activeConv.name || "All MNIT Broadcast"
+      : isGroup
+        ? activeConv.name || "Group Chat"
+        : activePeer?.display_name || "Member"
+    : "";
 
   const memberIdsInGroup = new Set((activeConv?.members || []).map((m) => m.user_id));
   const candidatesToAdd = members.filter((m) => !memberIdsInGroup.has(m.user_id));
@@ -440,6 +439,17 @@ function ChatsContent() {
                 <div className="muted" style={{ fontSize: 11 }}>{wsLive ? "Live" : "Connected"}</div>
               </div>
               <div className="row" style={{ gap: 4 }}>
+                {broadcastConv && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm${activeId === broadcastConv.id ? " btn-primary" : ""}`}
+                    onClick={openBroadcast}
+                    title="Open All MNIT Broadcast channel"
+                    style={{ padding: "5px 8px" }}
+                  >
+                    <Megaphone size={13} /> All
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -510,20 +520,24 @@ function ChatsContent() {
               </div>
             ) : (
               filteredConvs.map((c) => {
-                const group = Boolean(c.is_group);
-                const peer = !group ? c.members.find((m) => m.user_id !== user?.id) : null;
+                const broadcast = Boolean(c.is_broadcast);
+                const group = Boolean(c.is_group && !broadcast);
+                const peer = !group && !broadcast ? c.members.find((m) => m.user_id !== user?.id) : null;
                 const myMember = c.members.find((m) => m.user_id === user?.id);
+                const muted = Boolean(myMember?.is_muted);
                 const active = activeId === c.id;
-                const label = group ? c.name || "Group Chat" : peer?.display_name || "Member";
+                const label = broadcast ? c.name || "All MNIT Broadcast" : group ? c.name || "Group Chat" : peer?.display_name || "Member";
                 const preview = c.last_message
-                  ? group
+                  ? group || broadcast
                     ? `${c.last_message.sender_name}: ${c.last_message.body}`
                     : c.last_message.body
-                  : group
-                    ? `${c.members.length} members`
-                    : c.is_request
-                      ? "Message request"
-                      : "Start chatting...";
+                  : broadcast
+                    ? `All registered members (${c.members.length})`
+                    : group
+                      ? `${c.members.length} members`
+                      : c.is_request
+                        ? "Message request"
+                        : "Start chatting...";
                 return (
                   <div key={c.id} style={{ marginBottom: 4 }}>
                     <button
@@ -538,13 +552,14 @@ function ChatsContent() {
                         background: active ? "rgba(184,92,67,0.14)" : "transparent",
                       }}
                     >
-                      <div className="avatar" style={{ background: group ? "var(--primary)" : "var(--royal)" }}>
-                        {group ? <Users size={17} /> : label.slice(0, 2).toUpperCase()}
+                      <div className="avatar" style={{ background: broadcast ? "#13223D" : group ? "var(--primary)" : "var(--royal)" }}>
+                        {broadcast ? <Megaphone size={16} /> : group ? <Users size={17} /> : label.slice(0, 2).toUpperCase()}
                       </div>
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div className="row-between" style={{ flexWrap: "nowrap" }}>
-                          <strong style={{ fontSize: 13.5, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          <strong style={{ fontSize: 13.5, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "inline-flex", alignItems: "center", gap: 4 }}>
                             {label}
+                            {muted && <BellOff size={12} color="var(--muted)" aria-label="Muted" />}
                           </strong>
                           {c.last_message && (
                             <span className="muted" style={{ fontSize: 10, flexShrink: 0 }}>
@@ -557,7 +572,7 @@ function ChatsContent() {
                         </div>
                       </div>
                     </button>
-                    {!group && myMember && !myMember.accepted && (
+                    {!group && !broadcast && myMember && !myMember.accepted && (
                       <button type="button" className="btn btn-primary btn-sm" style={{ margin: "2px 0 6px 52px" }} onClick={() => acceptRequest(c.id)}>
                         Accept Chat
                       </button>
@@ -587,38 +602,51 @@ function ChatsContent() {
               </button>
               {activeConv ? (
                 <div className="row" style={{ gap: 10, minWidth: 0 }}>
-                  <div className="avatar" style={{ background: isGroup ? "var(--primary)" : "var(--royal)" }}>
-                    {isGroup ? <Users size={17} /> : activeTitle.slice(0, 2).toUpperCase()}
+                  <div className="avatar" style={{ background: isBroadcast ? "#13223D" : isGroup ? "var(--primary)" : "var(--royal)" }}>
+                    {isBroadcast ? <Megaphone size={16} /> : isGroup ? <Users size={17} /> : activeTitle.slice(0, 2).toUpperCase()}
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <strong style={{ fontSize: 15, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {activeTitle}
                     </strong>
                     <div className="muted" style={{ fontSize: 11.5 }}>
-                      {isGroup
-                        ? `${activeConv.members.length} members · ${wsLive ? "Live" : "Group chat"}`
-                        : activeConv.is_request
-                          ? "Pending chat request"
-                          : wsLive
-                            ? "Real-time chat live"
-                            : "MNIT Jaipur Chat"}
+                      {isBroadcast
+                        ? `All registered members (${activeConv.members.length})${isMuted ? " · Muted" : ""}`
+                        : isGroup
+                          ? `${activeConv.members.length} members · ${wsLive ? "Live" : "Group chat"}${isMuted ? " · Muted" : ""}`
+                          : activeConv.is_request
+                            ? "Pending chat request"
+                            : `${wsLive ? "Real-time chat live" : "MNIT Jaipur Chat"}${isMuted ? " · Muted" : ""}`}
                     </div>
                   </div>
                 </div>
               ) : (
-                <strong className="muted">Select a chat or create a group</strong>
+                <strong className="muted">Select a chat, group, or All broadcast</strong>
               )}
             </div>
-            {isGroup && activeConv && (
-              <button type="button" className="btn btn-sm" onClick={() => setShowGroupInfo((v) => !v)}>
-                <Users size={13} /> Members
-              </button>
-            )}
-            {!isGroup && activeMyMember && !activeMyMember.accepted && activeConv && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => acceptRequest(activeConv.id)}>
-                Accept
-              </button>
-            )}
+            <div className="row" style={{ gap: 4 }}>
+              {activeConv && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => toggleMute(activeConv.id)}
+                  title={isMuted ? "Unmute notifications" : "Mute notifications"}
+                >
+                  {isMuted ? <BellOff size={13} /> : <Bell size={13} />}
+                  {isMuted ? "Muted" : "Mute"}
+                </button>
+              )}
+              {isGroup && activeConv && (
+                <button type="button" className="btn btn-sm" onClick={() => setShowGroupInfo((v) => !v)}>
+                  <Users size={13} /> Members
+                </button>
+              )}
+              {!isGroup && !isBroadcast && activeMyMember && !activeMyMember.accepted && activeConv && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => acceptRequest(activeConv.id)}>
+                  Accept
+                </button>
+              )}
+            </div>
           </div>
 
           {isGroup && showGroupInfo && activeConv && (
@@ -707,7 +735,7 @@ function ChatsContent() {
                         maxWidth: "82%",
                       }}
                     >
-                      {isGroup && !mine && (
+                      {(isGroup || isBroadcast) && !mine && (
                         <div style={{ fontSize: 11, fontWeight: 700, color: "var(--primary)", marginBottom: 2 }}>
                           {m.sender_name}
                         </div>
@@ -728,7 +756,7 @@ function ChatsContent() {
                         <>
                           {atts.map((a) => (
                             <div key={a.id} style={{ marginBottom: m.body ? 6 : 2 }}>
-                              {a.kind === "image" || a.kind === "gif" ? (
+                              {a.kind === "image" ? (
                                 <a href={a.url} target="_blank" rel="noopener noreferrer">
                                   <img
                                     src={a.url}
@@ -787,9 +815,11 @@ function ChatsContent() {
 
                     {!deleted && (
                       <div className="chat-msg-actions">
-                        <button type="button" className="chat-msg-action-btn" onClick={() => startReply(m)} title="Reply">
-                          <CornerUpLeft size={11} /> Reply
-                        </button>
+                        {canSendInActive && (
+                          <button type="button" className="chat-msg-action-btn" onClick={() => startReply(m)} title="Reply">
+                            <CornerUpLeft size={11} /> Reply
+                          </button>
+                        )}
                         {mine && (
                           <>
                             <button type="button" className="chat-msg-action-btn" onClick={() => startEdit(m)} title="Edit">
@@ -809,7 +839,7 @@ function ChatsContent() {
             <div ref={endRef} />
           </div>
 
-          {/* Reply / Edit / Pending Attachment / GIF link bars */}
+          {/* Reply / Edit / Pending Attachment bars */}
           {replyingTo && (
             <div className="row-between" style={{ padding: "6px 14px", background: "var(--bg-soft)", borderTop: "1px solid var(--border)", fontSize: 12 }}>
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -856,31 +886,12 @@ function ChatsContent() {
             </div>
           )}
 
-          {showGifBar && activeId && (
-            <form onSubmit={sendGifLink} className="row" style={{ padding: "8px 14px", background: "var(--bg-soft)", borderTop: "1px solid var(--border)", gap: 8 }}>
-              <input
-                className="input"
-                type="url"
-                placeholder="Paste direct GIF URL (https://...giphy.gif)"
-                value={gifUrl}
-                onChange={(e) => setGifUrl(e.target.value)}
-                required
-              />
-              <button type="submit" disabled={sending || !gifUrl.trim()} className="btn btn-primary btn-sm">
-                Send GIF
-              </button>
-              <button type="button" className="icon-btn" onClick={() => setShowGifBar(false)} aria-label="Close GIF bar">
-                <X size={14} />
-              </button>
-            </form>
-          )}
-
           {/* Hidden file pickers */}
           <input
             ref={photoInputRef}
             type="file"
             hidden
-            accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
+            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
             onChange={(e) => onFileSelected(e.target.files?.[0] || null)}
           />
           <input
@@ -898,69 +909,66 @@ function ChatsContent() {
             onChange={(e) => onFileSelected(e.target.files?.[0] || null)}
           />
 
-          <form onSubmit={sendMsg} className="row" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)", gap: 8 }}>
-            <div style={{ position: "relative" }}>
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={!activeId || Boolean(editingMsg)}
-                onClick={() => { setShowAttachMenu((v) => !v); setShowGifBar(false); }}
-                aria-label="Attach photo, video, file, or GIF"
-                title="Attach photo, video, file, or GIF"
-              >
-                <Paperclip size={17} />
-              </button>
-              {showAttachMenu && (
-                <div className="chat-attach-menu">
-                  <button type="button" className="chat-attach-item" onClick={() => photoInputRef.current?.click()}>
-                    <ImagePlus size={16} color="var(--primary)" /> Photo
-                  </button>
-                  <button type="button" className="chat-attach-item" onClick={() => videoInputRef.current?.click()}>
-                    <Film size={16} color="#2563EB" /> Video
-                  </button>
-                  <button type="button" className="chat-attach-item" onClick={() => fileInputRef.current?.click()}>
-                    <FileText size={16} color="#059669" /> File
-                  </button>
-                  <button
-                    type="button"
-                    className="chat-attach-item"
-                    onClick={() => {
-                      setShowAttachMenu(false);
-                      setShowGifBar(true);
-                    }}
-                  >
-                    <span style={{ fontSize: 11, fontWeight: 900, border: "1.5px solid #9333EA", color: "#9333EA", borderRadius: 4, padding: "1px 4px" }}>GIF</span>
-                    GIF
-                  </button>
-                </div>
-              )}
+          {!canSendInActive ? (
+            <div style={{ padding: "12px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)", textAlign: "center", fontSize: 12.5 }} className="muted">
+              Broadcast channel — only admins can send messages &amp; media here. Tap <strong>{isMuted ? "Muted" : "Mute"}</strong> above to control notifications.
             </div>
-            <input
-              className="input"
-              disabled={!activeId}
-              placeholder={
-                !activeId
-                  ? "Choose a chat or group first..."
-                  : editingMsg
-                    ? "Edit your message..."
-                    : pendingFile
-                      ? "Add a caption (optional)..."
-                      : isGroup
-                        ? `Message ${activeTitle}...`
-                        : "Type a message..."
-              }
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <button
-              type="submit"
-              disabled={!activeId || sending || (!draft.trim() && !pendingFile)}
-              className="btn btn-primary"
-              aria-label={editingMsg ? "Save edited message" : "Send message"}
-            >
-              {editingMsg ? <Check size={16} /> : <Send size={15} />}
-            </button>
-          </form>
+          ) : (
+            <form onSubmit={sendMsg} className="row" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)", gap: 8 }}>
+              <div style={{ position: "relative" }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!activeId || Boolean(editingMsg)}
+                  onClick={() => setShowAttachMenu((v) => !v)}
+                  aria-label="Attach photo, video, or file"
+                  title="Attach photo, video, or file"
+                >
+                  <Paperclip size={17} />
+                </button>
+                {showAttachMenu && (
+                  <div className="chat-attach-menu">
+                    <button type="button" className="chat-attach-item" onClick={() => photoInputRef.current?.click()}>
+                      <ImagePlus size={16} color="var(--primary)" /> Photo
+                    </button>
+                    <button type="button" className="chat-attach-item" onClick={() => videoInputRef.current?.click()}>
+                      <Film size={16} color="#2563EB" /> Video
+                    </button>
+                    <button type="button" className="chat-attach-item" onClick={() => fileInputRef.current?.click()}>
+                      <FileText size={16} color="#059669" /> File
+                    </button>
+                  </div>
+                )}
+              </div>
+              <input
+                className="input"
+                disabled={!activeId}
+                placeholder={
+                  !activeId
+                    ? "Choose a chat, group, or All broadcast..."
+                    : editingMsg
+                      ? "Edit your message..."
+                      : pendingFile
+                        ? "Add a caption (optional)..."
+                        : isBroadcast
+                          ? "Send message or media to ALL registered users..."
+                          : isGroup
+                            ? `Message ${activeTitle}...`
+                            : "Type a message..."
+                }
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+              />
+              <button
+                type="submit"
+                disabled={!activeId || sending || (!draft.trim() && !pendingFile)}
+                className="btn btn-primary"
+                aria-label={editingMsg ? "Save edited message" : "Send message"}
+              >
+                {editingMsg ? <Check size={16} /> : <Send size={15} />}
+              </button>
+            </form>
+          )}
         </div>
       </div>
 

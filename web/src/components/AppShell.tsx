@@ -44,6 +44,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
   const [suggested, setSuggested] = useState<MemberProfile[]>([]);
   const [events, setEvents] = useState<CampusEvent[]>([]);
   const [opps, setOpps] = useState<OpportunityItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     const saved = (localStorage.getItem("almalink_theme") as ThemeMode | null) || "rajasthan";
@@ -56,6 +57,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
       setSuggested([]);
       setEvents([]);
       setOpps([]);
+      setUnreadCount(0);
       return;
     }
     let alive = true;
@@ -63,11 +65,13 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
       apiRequest<MemberProfile[] | { results: MemberProfile[] }>("/users/"),
       apiRequest<CampusEvent[] | { results: CampusEvent[] }>("/events/"),
       apiRequest<OpportunityItem[] | { results: OpportunityItem[] }>("/opportunities/"),
-    ]).then(([uRes, eRes, oRes]) => {
+      apiRequest<{ read_at: string | null }[] | { results: { read_at: string | null }[] }>("/notifications/"),
+    ]).then(([uRes, eRes, oRes, nRes]) => {
       if (!alive) return;
       if (uRes.status === "fulfilled") setSuggested(unwrapList(uRes.value).filter((m) => m.user_id !== user.id).slice(0, 3));
       if (eRes.status === "fulfilled") setEvents(unwrapList(eRes.value).slice(0, 2));
       if (oRes.status === "fulfilled") setOpps(unwrapList(oRes.value).slice(0, 2));
+      if (nRes.status === "fulfilled") setUnreadCount(unwrapList(nRes.value).filter((n) => !n.read_at).length);
     });
     return () => { alive = false; };
   }, [user]);
@@ -112,8 +116,30 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
             {theme === "dark" ? <Moon size={15} /> : theme === "blueprint" ? <Palette size={15} /> : <Sun size={15} />}
             <span className="theme-label">{theme === "rajasthan" ? "Rajasthan" : theme === "dark" ? "Indigo" : "Blueprint"}</span>
           </button>
-          <Link href="/notifications" className="icon-btn" aria-label="Notifications">
+          <Link href="/notifications" className="icon-btn" aria-label="Notifications" style={{ position: "relative" }}>
             <Bell size={15} />
+            {unreadCount > 0 && (
+              <span
+                style={{
+                  position: "absolute",
+                  top: -4,
+                  right: -4,
+                  minWidth: 16,
+                  height: 16,
+                  padding: "0 4px",
+                  borderRadius: 999,
+                  background: "#DC2626",
+                  color: "#FFFFFF",
+                  fontSize: 10,
+                  fontWeight: 700,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
           </Link>
           {user ? (
             <>

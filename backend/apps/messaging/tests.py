@@ -7,7 +7,78 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User
+from apps.notifications.models import Notification
 from apps.profiles.models import Profile
+
+
+class BroadcastAndAlumniFilterTests(APITestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            email="owner@mnit.ac.in", password="StrongPassword#2026", role="admin", is_staff=True, is_superuser=True, email_verified=True
+        )
+        Profile.objects.create(user=self.admin, display_name="Owner")
+        self.student = User.objects.create_user(email="stu@mnit.ac.in", password="StrongPassword#2026", role="student", email_verified=True)
+        Profile.objects.create(user=self.student, display_name="Student One")
+        self.student2 = User.objects.create_user(email="stu2@mnit.ac.in", password="StrongPassword#2026", role="student", email_verified=True)
+        Profile.objects.create(user=self.student2, display_name="Student Two")
+        self.alum = User.objects.create_user(
+            email="alum@mnit.ac.in", password="StrongPassword#2026", role="alumni", verification_status="verified_alumni", email_verified=True
+        )
+        Profile.objects.create(user=self.alum, display_name="Real Alumnus")
+
+    def test_alumni_list_excludes_students_visiting_alumni_me(self):
+        self.client.force_authenticate(user=self.student)
+        self.assertEqual(self.client.get("/api/v1/alumni/me/").status_code, status.HTTP_200_OK)
+
+        # Even if a student manually PATCHed alumni/me, they must NOT show until role='alumni' or verified_alumni.
+        self.client.patch("/api/v1/alumni/me/", {"current_company": "Test"}, format="json")
+
+        self.client.force_authenticate(user=self.alum)
+        self.client.patch("/api/v1/alumni/me/", {"current_company": "Google"}, format="json")
+
+        res = self.client.get("/api/v1/alumni/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        rows = res.data["results"] if isinstance(res.data, dict) else res.data
+        names = [r["display_name"] for r in rows]
+        self.assertEqual(names, ["Real Alumnus"])
+
+    def test_broadcast_channel_mute_and_notifications(self):
+        self.client.force_authenticate(user=self.student)
+        convs = self.client.get("/api/v1/conversations/")
+        self.assertEqual(convs.status_code, status.HTTP_200_OK)
+        rows = convs.data["results"] if isinstance(convs.data, dict) else convs.data
+        bc = [c for c in rows if c.get("is_broadcast")]
+        self.assertEqual(len(bc), 1)
+        bc_id = bc[0]["id"]
+        self.assertEqual(len(bc[0]["members"]), 4)
+
+        # Student cannot post in broadcast, cannot leave, CAN mute
+        self.assertEqual(
+            self.client.post(f"/api/v1/conversations/{bc_id}/messages/", {"body": "spam"}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(self.client.post(f"/api/v1/conversations/{bc_id}/leave/").status_code, status.HTTP_400_BAD_REQUEST)
+        muted = self.client.post(f"/api/v1/conversations/{bc_id}/mute/", {"is_muted": True}, format="json")
+        self.assertEqual(muted.status_code, status.HTTP_200_OK)
+
+        # Admin sends broadcast message -> student2 & alum notified, muted student NOT notified
+        self.client.force_authenticate(user=self.admin)
+        sent = self.client.post(f"/api/v1/conversations/{bc_id}/messages/", {"body": "Welcome everyone!"}, format="json")
+        self.assertEqual(sent.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Notification.objects.filter(recipient=self.student).count(), 0)
+        self.assertEqual(Notification.objects.filter(recipient=self.student2).count(), 1)
+        self.assertEqual(Notification.objects.filter(recipient=self.alum).count(), 1)
+
+        # Student can still open & read all broadcast messages while muted
+        self.client.force_authenticate(user=self.student)
+        msgs = self.client.get(f"/api/v1/conversations/{bc_id}/messages/")
+        self.assertEqual(msgs.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(msgs.data), 1)
+        self.assertEqual(msgs.data[0]["body"], "Welcome everyone!")
+
+        # Mark all read works
+        self.client.force_authenticate(user=self.student2)
+        self.assertEqual(self.client.post("/api/v1/notifications/read-all/").data["marked_read"], 1)
 
 
 class ChatMediaEditDeleteReplyTests(APITestCase):
@@ -68,16 +139,16 @@ class ChatMediaEditDeleteReplyTests(APITestCase):
         self.assertTrue(deleted.data["is_deleted"])
         self.assertEqual(deleted.data["body"], "")
 
-    def test_gif_url_and_cloudinary_file_upload(self):
-        gif_msg = self.client.post(
+    def test_photo_url_and_cloudinary_file_upload(self):
+        img_msg = self.client.post(
             f"/api/v1/conversations/{self.cid}/messages/",
-            {"file_url": "https://media.giphy.com/media/abc/giphy.gif", "kind": "gif"},
+            {"file_url": "https://alma-link-mnit.vercel.app/ads/iphone1.png", "kind": "image"},
             format="json",
         )
-        self.assertEqual(gif_msg.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(gif_msg.data["attachments"][0]["kind"], "gif")
+        self.assertEqual(img_msg.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(img_msg.data["attachments"][0]["kind"], "image")
 
-        # Reject bad file extension
+        # Reject bad file extension & GIF
         bad = SimpleUploadedFile("run.exe", b"MZ", content_type="application/octet-stream")
         bad_resp = self.client.post(
             f"/api/v1/conversations/{self.cid}/messages/",
@@ -85,6 +156,14 @@ class ChatMediaEditDeleteReplyTests(APITestCase):
             format="multipart",
         )
         self.assertEqual(bad_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        gif_file = SimpleUploadedFile("meme.gif", b"GIF89a", content_type="image/gif")
+        gif_resp = self.client.post(
+            f"/api/v1/conversations/{self.cid}/messages/",
+            {"file": gif_file},
+            format="multipart",
+        )
+        self.assertEqual(gif_resp.status_code, status.HTTP_400_BAD_REQUEST)
 
         # Mock Cloudinary PDF upload
         pdf = SimpleUploadedFile("notes.pdf", b"%PDF-1.4\n", content_type="application/pdf")

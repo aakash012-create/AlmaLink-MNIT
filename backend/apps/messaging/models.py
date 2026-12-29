@@ -7,6 +7,7 @@ from django.db import models
 class Conversation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     is_group = models.BooleanField(default=False, db_index=True)
+    is_broadcast = models.BooleanField(default=False, db_index=True)
     name = models.CharField(max_length=120, blank=True, default="")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="created_groups"
@@ -22,6 +23,7 @@ class ConversationMember(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="conversations")
     accepted = models.BooleanField(default=True)
     is_admin = models.BooleanField(default=False)
+    is_muted = models.BooleanField(default=False)
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

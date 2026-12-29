@@ -78,6 +78,8 @@ export default function AlumniPage() {
     }
   }
 
+  const isAlumni = user?.role === "alumni" || user?.verification_status === "verified_alumni";
+
   return (
     <AppShell>
       <div className="hero-banner dark-art" style={{ minHeight: 176 }}>
@@ -85,25 +87,36 @@ export default function AlumniPage() {
         <div className="overlay-content">
           <span className="pill" style={{ background: "rgba(217,167,96,0.25)", color: "#F1D39A" }}>Alumni Connect</span>
           <h2>Chat With MNIT Alumni</h2>
-          <p>Graduating students transition to Verified Alumni while keeping every chat, post, and campus connection.</p>
+          <p>Only verified and registered MNIT alumni appear here. Graduating students can request transition while keeping all chats.</p>
         </div>
       </div>
 
-      <form onSubmit={saveCareer} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div className="row-between">
-          <strong>Your Career Profile</strong>
-          {user?.role !== "alumni" && (
-            <button type="button" className="btn btn-sm" onClick={requestTransition}>Graduated? Request Alumni Status</button>
-          )}
+      {isAlumni ? (
+        <form onSubmit={saveCareer} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="row-between">
+            <strong>Your Alumni Career Profile</strong>
+          </div>
+          <div className="grid-3">
+            <input className="input" placeholder="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
+            <input className="input" placeholder="Role / Title" value={role} onChange={(e) => setRole(e.target.value)} />
+            <input className="input" placeholder="City / Location" value={location} onChange={(e) => setLocation(e.target.value)} />
+          </div>
+          <textarea className="textarea" rows={2} placeholder="Share a brief career journey or advice for juniors..." value={story} onChange={(e) => setStory(e.target.value)} />
+          <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: "flex-start" }}>Save Career Profile</button>
+        </form>
+      ) : (
+        <div className="card row-between" style={{ flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <strong>Are you an MNIT Jaipur alumnus?</strong>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              Only approved alumni appear in this directory. Students can request transition after graduation.
+            </div>
+          </div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={requestTransition}>
+            Graduated? Request Alumni Status
+          </button>
         </div>
-        <div className="grid-3">
-          <input className="input" placeholder="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
-          <input className="input" placeholder="Role / Title" value={role} onChange={(e) => setRole(e.target.value)} />
-          <input className="input" placeholder="City / Location" value={location} onChange={(e) => setLocation(e.target.value)} />
-        </div>
-        <textarea className="textarea" rows={2} placeholder="Share a brief career journey or advice for juniors..." value={story} onChange={(e) => setStory(e.target.value)} />
-        <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: "flex-start" }}>Save Career Profile</button>
-      </form>
+      )}
 
       {msg && <div className="pill verified" style={{ alignSelf: "flex-start" }}>{msg}</div>}
       {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}

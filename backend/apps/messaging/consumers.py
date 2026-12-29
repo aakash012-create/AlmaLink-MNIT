@@ -4,6 +4,7 @@ import json
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 
+from apps.notifications.models import Notification
 from .models import Conversation, ConversationMember, Message
 
 
@@ -42,6 +43,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
             return
         reply_to_id = payload.get("reply_to") or None
         msg_data = await self._save_message(self.conversation_id, user.id, body, reply_to_id)
+        if msg_data is None:
+            return
         await self.channel_layer.group_send(
             self.group_name, {"type": "chat.message", "message": msg_data}
         )
@@ -57,8 +60,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
         return ConversationMember.objects.filter(conversation_id=conversation_id, user_id=user_id).exists()
 
     @database_sync_to_async
-    def _save_message(self, conversation_id, user_id, body: str, reply_to_id=None) -> dict:
+    def _save_message(self, conversation_id, user_id, body: str, reply_to_id=None):
         conv = Conversation.objects.get(pk=conversation_id)
+        member = ConversationMember.objects.select_related("user").filter(conversation=conv, user_id=user_id).first()
+        if not member:
+            return None
+        if conv.is_broadcast and not (
+            member.is_admin or member.user.is_superuser or getattr(member.user, "role", "") in ("admin", "moderator")
+        ):
+            return None
         reply_target = None
         if reply_to_id:
             reply_target = (
@@ -72,6 +82,27 @@ class ChatConsumer(AsyncWebsocketConsumer):
         )
         conv.save(update_fields=["updated_at"])
         name = getattr(msg.sender.profile, "display_name", msg.sender.email) if hasattr(msg.sender, "profile") else msg.sender.email
+
+        # Create in-app notifications for unmuted members
+        try:
+            recipient_ids = list(
+                ConversationMember.objects.filter(conversation=conv, is_muted=False)
+                .exclude(user_id=user_id)
+                .values_list("user_id", flat=True)
+            )
+            if recipient_ids:
+                title = (
+                    conv.name or "All MNIT Broadcast"
+                    if conv.is_broadcast
+                    else (f"{name} in {conv.name or 'Group Chat'}" if conv.is_group else f"New message from {name}")
+                )
+                event_type = "broadcast_message" if conv.is_broadcast else ("group_message" if conv.is_group else "direct_message")
+                Notification.objects.bulk_create([
+                    Notification(recipient_id=rid, event_type=event_type, title=title[:140], body=body[:260])
+                    for rid in recipient_ids
+                ])
+        except Exception:
+            pass
 
         reply_preview = None
         if reply_target:
@@ -88,7 +119,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 r_kind = first_att.kind if first_att else None
                 r_body = reply_target.body.strip()[:120]
                 if not r_body and first_att:
-                    r_body = {"image": "Photo", "gif": "GIF", "video": "Video"}.get(
+                    r_body = {"image": "Photo", "video": "Video"}.get(
                         first_att.kind, first_att.file_name or "File"
                     )
             reply_preview = {

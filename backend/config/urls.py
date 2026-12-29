@@ -37,13 +37,13 @@ from apps.mentorship.views import (
 from apps.messaging.views import (
     ChatAttachmentStreamView, ConversationAcceptView, ConversationAddMembersView,
     ConversationLeaveView, ConversationListCreateView, ConversationMessagesView,
-    MessageDetailView,
+    ConversationMuteView, MessageDetailView,
 )
 from apps.moderation.views import (
     AuditLogListView, ReportActionView, ReportCreateView, ReportQueueView,
 )
 from apps.notifications.views import (
-    NotificationListView, NotificationReadView, RegisterDeviceTokenView,
+    NotificationListView, NotificationMarkAllReadView, NotificationReadView, RegisterDeviceTokenView,
 )
 from apps.opportunities.views import (
     OpportunityApplyView, OpportunityBookmarkToggleView,
@@ -138,9 +138,11 @@ urlpatterns = [
     path("api/v1/conversations/<uuid:conversation_id>/accept/", ConversationAcceptView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/members/", ConversationAddMembersView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/leave/", ConversationLeaveView.as_view()),
+    path("api/v1/conversations/<uuid:conversation_id>/mute/", ConversationMuteView.as_view()),
 
     # Notifications & FCM Device Tokens
     path("api/v1/notifications/", NotificationListView.as_view()),
+    path("api/v1/notifications/read-all/", NotificationMarkAllReadView.as_view()),
     path("api/v1/notifications/<uuid:pk>/read/", NotificationReadView.as_view()),
     path("api/v1/notifications/device-token/", RegisterDeviceTokenView.as_view()),
 

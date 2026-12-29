@@ -25,12 +25,12 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import User
 from apps.connections.models import Block
+from apps.notifications.models import Notification
 from .models import Attachment, Conversation, ConversationMember, Message
 from .serializers import ConversationSerializer, MessageSerializer
 
 RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
-GIF_EXTS = {".gif"}
 VIDEO_EXTS = {".mp4", ".webm", ".mov"}
 DOC_EXTS = {".pdf", ".doc", ".docx", ".txt", ".zip", ".ppt", ".pptx", ".xls", ".xlsx", ".csv"}
 MAX_CHAT_FILE_BYTES = 25 * 1024 * 1024  # 25 MB
@@ -108,16 +108,14 @@ def _classify_upload(upload) -> tuple[str, str]:
         raise ValidationError("File size must be 25 MB or less.")
     ext = os.path.splitext(upload.name or "")[1].lower()
     ctype = (getattr(upload, "content_type", "") or "").lower()
-    if ext in GIF_EXTS or ctype == "image/gif":
-        return "gif", "image/gif"
-    if ext in IMAGE_EXTS or (ctype.startswith("image/") and ctype != "image/svg+xml"):
+    if ext in IMAGE_EXTS or (ctype.startswith("image/") and ctype not in ("image/svg+xml", "image/gif")):
         return "image", ctype or mimetypes.guess_type(upload.name or "")[0] or "image/jpeg"
     if ext in VIDEO_EXTS or ctype.startswith("video/"):
         return "video", ctype or mimetypes.guess_type(upload.name or "")[0] or "video/mp4"
     if ext in DOC_EXTS:
         return "file", ctype or mimetypes.guess_type(upload.name or "")[0] or "application/octet-stream"
     raise ValidationError(
-        "Unsupported file type. Allowed: photos (.jpg/.png/.webp), GIF, videos (.mp4/.webm/.mov), and documents (.pdf/.doc/.docx/.txt/.zip/.ppt/.pptx/.xls/.xlsx/.csv)."
+        "Unsupported file type. Allowed: photos (.jpg/.png/.webp), videos (.mp4/.webm/.mov), and documents (.pdf/.doc/.docx/.txt/.zip/.ppt/.pptx/.xls/.xlsx/.csv)."
     )
 
 
@@ -126,15 +124,77 @@ def _classify_url(url: str, hint_kind: str = "") -> tuple[str, str]:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValidationError("Attachment URL must start with https:// or http://.")
     ext = os.path.splitext(parsed.path)[1].lower()
-    if hint_kind == "gif" or ext in GIF_EXTS:
-        return "gif", "image/gif"
     if ext in VIDEO_EXTS:
         return "video", mimetypes.guess_type(parsed.path)[0] or "video/mp4"
     if ext in IMAGE_EXTS:
         return "image", mimetypes.guess_type(parsed.path)[0] or "image/jpeg"
-    if hint_kind in ("image", "video", "gif", "file"):
+    if hint_kind in ("image", "video", "file"):
         return hint_kind, mimetypes.guess_type(parsed.path)[0] or "application/octet-stream"
     return "file", mimetypes.guess_type(parsed.path)[0] or "application/octet-stream"
+
+
+def _is_platform_admin(user) -> bool:
+    return bool(user and (user.is_superuser or getattr(user, "role", "") in ("admin", "moderator")))
+
+
+def ensure_broadcast_conversation() -> Conversation:
+    """Ensure the single All MNIT Broadcast channel exists and includes all active registered users."""
+    conv = Conversation.objects.filter(is_broadcast=True).first()
+    if not conv:
+        conv = Conversation.objects.create(
+            is_group=True,
+            is_broadcast=True,
+            name="All MNIT Broadcast",
+            is_request=False,
+        )
+    active_users = User.objects.filter(is_active=True).only("id", "role", "is_superuser")
+    existing_ids = set(ConversationMember.objects.filter(conversation=conv).values_list("user_id", flat=True))
+    to_create = [
+        ConversationMember(
+            conversation=conv,
+            user_id=u.id,
+            accepted=True,
+            is_admin=_is_platform_admin(u),
+        )
+        for u in active_users
+        if u.id not in existing_ids
+    ]
+    if to_create:
+        ConversationMember.objects.bulk_create(to_create, ignore_conflicts=True)
+    return conv
+
+
+def _notify_members(conv: Conversation, sender, message: Message, fallback_label: str = "") -> None:
+    """Create in-app Notification rows for unmuted recipients in this conversation."""
+    try:
+        sender_name = (
+            getattr(sender.profile, "display_name", sender.email)
+            if hasattr(sender, "profile")
+            else sender.email
+        )
+        recipient_ids = list(
+            ConversationMember.objects.filter(conversation=conv, is_muted=False)
+            .exclude(user_id=sender.id)
+            .values_list("user_id", flat=True)
+        )
+        if not recipient_ids:
+            return
+        if conv.is_broadcast:
+            title = conv.name or "All MNIT Broadcast"
+            event_type = "broadcast_message"
+        elif conv.is_group:
+            title = f"{sender_name} in {conv.name or 'Group Chat'}"
+            event_type = "group_message"
+        else:
+            title = f"New message from {sender_name}"
+            event_type = "direct_message"
+        body = (message.body.strip() or fallback_label or "Sent an attachment")[:260]
+        Notification.objects.bulk_create([
+            Notification(recipient_id=rid, event_type=event_type, title=title[:140], body=body)
+            for rid in recipient_ids
+        ])
+    except Exception:
+        pass
 
 
 def _broadcast_event(conversation_id, event_type: str, payload: dict) -> None:
@@ -166,11 +226,12 @@ class ConversationListCreateView(generics.ListCreateAPIView):
     serializer_class = ConversationSerializer
 
     def get_queryset(self):
+        ensure_broadcast_conversation()
         return (
             Conversation.objects.filter(members__user=self.request.user)
             .prefetch_related("members__user__profile", "messages__attachments")
             .distinct()
-            .order_by("-updated_at")
+            .order_by("-is_broadcast", "-updated_at")
         )
 
     def create(self, request, *args, **kwargs):
@@ -234,6 +295,13 @@ class ConversationMessagesView(APIView):
         conv = Conversation.objects.filter(pk=conversation_id).first()
         if not conv:
             return None, Response({"detail": "Conversation not found."}, status=status.HTTP_404_NOT_FOUND)
+        if conv.is_broadcast:
+            ConversationMember.objects.get_or_create(
+                conversation=conv,
+                user=user,
+                defaults={"accepted": True, "is_admin": _is_platform_admin(user)},
+            )
+            return conv, None
         if not ConversationMember.objects.filter(conversation=conv, user=user).exists():
             raise PermissionDenied("You are not a member of this conversation.")
         return conv, None
@@ -253,6 +321,10 @@ class ConversationMessagesView(APIView):
         conv, err = self._check_member(conversation_id, request.user)
         if err:
             return err
+        if conv.is_broadcast:
+            member = ConversationMember.objects.filter(conversation=conv, user=request.user).first()
+            if not _is_platform_admin(request.user) and not (member and member.is_admin):
+                raise PermissionDenied("Only admins can send messages in All MNIT Broadcast.")
         body = (request.data.get("body") or "").strip()
         upload = request.FILES.get("file")
         file_url = (request.data.get("file_url") or "").strip()
@@ -261,7 +333,7 @@ class ConversationMessagesView(APIView):
 
         if not body and not upload and not file_url:
             return Response(
-                {"detail": "Message text, photo, video, GIF, or file is required."},
+                {"detail": "Message text, photo, video, or file is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -311,7 +383,7 @@ class ConversationMessagesView(APIView):
                         size_bytes=upload.size or 0,
                     )
             elif file_url:
-                parsed_name = os.path.basename(urlparse(file_url).path) or ("animation.gif" if kind == "gif" else "attachment")
+                parsed_name = os.path.basename(urlparse(file_url).path) or "attachment"
                 Attachment.objects.create(
                     message=msg,
                     file_url=file_url,
@@ -329,6 +401,8 @@ class ConversationMessagesView(APIView):
         )
         data = MessageSerializer(msg, context={"request": request}).data
         _broadcast_event(conv.id, "chat.message", data)
+        fallback = {"image": "Sent a photo", "video": "Sent a video", "file": "Sent a file"}.get(kind, "")
+        _notify_members(conv, request.user, msg, fallback)
         return Response(data, status=status.HTTP_201_CREATED)
 
 
@@ -491,8 +565,38 @@ class ConversationLeaveView(APIView):
             return Response({"detail": "Group not found."}, status=status.HTTP_404_NOT_FOUND)
         if not conv.is_group:
             return Response({"detail": "Leave is only supported for group chats."}, status=status.HTTP_400_BAD_REQUEST)
+        if conv.is_broadcast:
+            return Response(
+                {"detail": "You cannot leave All MNIT Broadcast. Mute it instead to silence notifications."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         member = ConversationMember.objects.filter(conversation=conv, user=request.user).first()
         if not member:
             raise PermissionDenied("You are not a member of this group.")
         member.delete()
         return Response({"detail": "Left group."}, status=status.HTTP_200_OK)
+
+
+class ConversationMuteView(APIView):
+    """Toggle or set per-user mute state on any DM, group, or All MNIT Broadcast channel."""
+
+    def post(self, request, conversation_id):
+        conv = Conversation.objects.filter(pk=conversation_id).first()
+        if not conv:
+            return Response({"detail": "Conversation not found."}, status=status.HTTP_404_NOT_FOUND)
+        if conv.is_broadcast:
+            member, _ = ConversationMember.objects.get_or_create(
+                conversation=conv,
+                user=request.user,
+                defaults={"accepted": True, "is_admin": _is_platform_admin(request.user)},
+            )
+        else:
+            member = ConversationMember.objects.filter(conversation=conv, user=request.user).first()
+            if not member:
+                raise PermissionDenied("You are not a member of this conversation.")
+        if "is_muted" in request.data:
+            member.is_muted = bool(request.data.get("is_muted"))
+        else:
+            member.is_muted = not member.is_muted
+        member.save(update_fields=["is_muted"])
+        return Response(ConversationSerializer(conv).data, status=status.HTTP_200_OK)
