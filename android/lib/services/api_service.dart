@@ -125,12 +125,12 @@ class ApiService {
         .timeout(_timeout);
     if (res.statusCode == 201) {
       final data = jsonDecode(res.body) as Map<String, dynamic>;
-      final pending = data['requires_owner_approval'] == true || data['tokens'] == null;
-      if (pending) {
+      final requiresOtp = data['requires_email_otp'] == true || data['tokens'] == null;
+      if (requiresOtp) {
         return RegisterResult(
-          pendingApproval: true,
+          pendingApproval: data['requires_owner_approval'] == true && data['requires_email_otp'] != true,
           message: data['message']?.toString() ??
-              'Your non-college email request has been sent to the app owner for approval.',
+              'We sent a 6-digit OTP to your email. Verify it to continue.',
         );
       }
       final tokens = data['tokens'] as Map<String, dynamic>;
@@ -288,7 +288,7 @@ class ApiService {
     throw Exception(_extractErrorMessage(res, 'Could not send OTP'));
   }
 
-  Future<String?> verifyEmailOtp(String email, String code) async {
+  Future<RegisterResult> verifyEmailOtp(String email, String code) async {
     final baseUrl = await getApiBaseUrl();
     final res = await http
         .post(
@@ -300,8 +300,21 @@ class ApiService {
           }),
         )
         .timeout(_timeout);
-    if (res.statusCode == 200) return null;
-    return _extractErrorMessage(res, 'Invalid or expired OTP code');
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final pending = data['requires_owner_approval'] == true || data['tokens'] == null;
+      if (pending) {
+        return RegisterResult(
+          pendingApproval: true,
+          message: data['detail']?.toString() ??
+              'Email verified! Your non-college email request has been sent to the app owner for approval.',
+        );
+      }
+      final tokens = data['tokens'] as Map<String, dynamic>;
+      await saveTokens(tokens['access'] as String, tokens['refresh'] as String);
+      return RegisterResult(message: data['detail']?.toString());
+    }
+    return RegisterResult(error: _extractErrorMessage(res, 'Invalid or expired OTP code'));
   }
 
   Future<Map<String, dynamic>> adminGetOtpOverview() async {

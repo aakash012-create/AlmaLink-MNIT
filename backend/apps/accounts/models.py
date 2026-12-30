@@ -38,6 +38,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     class AccountStatus(models.TextChoices):
         ACTIVE = "active", "Active"
+        PENDING_EMAIL = "pending_email", "Pending email OTP"
         PENDING_APPROVAL = "pending_approval", "Pending owner approval"
         REJECTED = "rejected", "Rejected"
         SUSPENDED = "suspended", "Suspended"

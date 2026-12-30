@@ -223,13 +223,14 @@ class RegisterView(APIView):
                 password=data["password"],
                 role=data["role"],
                 auth_provider=User.AuthProvider.EMAIL,
-                account_status=User.AccountStatus.ACTIVE if college else User.AccountStatus.PENDING_APPROVAL,
-                is_active=college,
+                account_status=User.AccountStatus.PENDING_EMAIL,
+                is_active=False,
+                email_verified=False,
                 verification_status=(
                     User.VerificationStatus.UNVERIFIED if college else User.VerificationStatus.PENDING
                 ),
                 approval_note="" if college else data.get("approval_note", "").strip(),
-                approval_requested_at=None if college else timezone.now(),
+                approval_requested_at=None,
             )
             Profile.objects.create(
                 user=user,
@@ -240,50 +241,31 @@ class RegisterView(APIView):
                 graduation_year=data.get("graduation_year"),
                 academic_status=academic_status,
             )
-            otp = EmailVerificationCode.issue(user, EmailVerificationCode.Purpose.VERIFY_EMAIL) if college else None
-            if not college:
-                AuditLog.objects.create(
-                    actor=user,
-                    action="non_college_signup_requested",
-                    target_type="User",
-                    target_id=str(user.id),
-                    reason=user.approval_note or "Non-college email signup",
-                )
+            otp = EmailVerificationCode.issue(user, EmailVerificationCode.Purpose.VERIFY_EMAIL)
 
-        if college and otp:
+        if otp:
             _send_email_message(
                 user.email,
                 "Verify your AlmaLink MNIT email",
                 f"Your AlmaLink MNIT 6-digit verification OTP is: {otp.code}\n\nThis code expires in 15 minutes.",
                 fail_silently=True,
             )
-            payload = {
-                "user": UserSummarySerializer(user).data,
-                "tokens": _issue_tokens(user),
-                "is_college_email": True,
-                "requires_owner_approval": False,
-                "message": "Account created. Check your college email for the 6-digit verification code.",
-            }
-        else:
-            _send_email_message(
-                user.email,
-                "AlmaLink MNIT access request received",
-                (
-                    "Your signup uses a non-college email address, so it is waiting for approval from the app owner. "
-                    "We will email you once your account is approved."
-                ),
-                fail_silently=True,
-            )
-            payload = {
-                "user": UserSummarySerializer(user).data,
-                "tokens": None,
-                "is_college_email": False,
-                "requires_owner_approval": True,
-                "message": (
-                    f"Only {_allowed_domains_label()} emails get instant access. "
-                    "Your request has been sent to the app owner for approval."
-                ),
-            }
+
+        payload = {
+            "user": UserSummarySerializer(user).data,
+            "tokens": None,
+            "is_college_email": college,
+            "requires_email_otp": True,
+            "requires_owner_approval": not college,
+            "message": (
+                "We sent a 6-digit OTP to your college email. Enter it to verify and activate your account."
+                if college
+                else (
+                    f"We sent a 6-digit OTP to {user.email}. Verify your email first — "
+                    f"after verification, your request will be sent to the app owner for approval."
+                )
+            ),
+        }
         return Response(payload, status=status.HTTP_201_CREATED)
 
 
@@ -479,11 +461,65 @@ class VerifyEmailView(APIView):
         ).order_by("-created_at").first()
         if not otp or not otp.is_valid():
             return Response({"detail": "Invalid or expired verification code."}, status=status.HTTP_400_BAD_REQUEST)
-        otp.used = True
-        otp.save(update_fields=["used"])
-        user.email_verified = True
-        user.save(update_fields=["email_verified"])
-        return Response({"detail": "Email verified.", "user": UserSummarySerializer(user).data})
+        with transaction.atomic():
+            otp.used = True
+            otp.save(update_fields=["used"])
+            user.email_verified = True
+            college = is_college_email(user.email)
+            tokens = None
+            requires_owner_approval = False
+
+            if user.account_status == User.AccountStatus.PENDING_EMAIL:
+                if college:
+                    user.account_status = User.AccountStatus.ACTIVE
+                    user.is_active = True
+                    user.save(update_fields=["email_verified", "account_status", "is_active", "updated_at"])
+                    tokens = _issue_tokens(user)
+                    detail = "Email verified! Your account is now active."
+                else:
+                    user.account_status = User.AccountStatus.PENDING_APPROVAL
+                    user.is_active = False
+                    user.approval_requested_at = timezone.now()
+                    user.save(update_fields=["email_verified", "account_status", "is_active", "approval_requested_at", "updated_at"])
+                    AuditLog.objects.create(
+                        actor=user,
+                        action="non_college_signup_requested",
+                        target_type="User",
+                        target_id=str(user.id),
+                        reason=user.approval_note or "Non-college email signup (OTP verified)",
+                    )
+                    requires_owner_approval = True
+                    detail = (
+                        f"Email verified! Because this is not a {_allowed_domains_label()} email, "
+                        "your request has now been sent to the app owner for approval."
+                    )
+            else:
+                user.save(update_fields=["email_verified", "updated_at"])
+                detail = "Email verified."
+                if user.account_status == User.AccountStatus.PENDING_APPROVAL:
+                    requires_owner_approval = True
+                elif user.is_active and user.account_status == User.AccountStatus.ACTIVE:
+                    tokens = _issue_tokens(user)
+
+        if requires_owner_approval and not college:
+            _send_email_message(
+                user.email,
+                "AlmaLink MNIT email verified — awaiting owner approval",
+                (
+                    "Your email address has been verified via OTP. "
+                    "Your non-college access request is now waiting for approval from the app owner. "
+                    "We will email you once your account is approved."
+                ),
+                fail_silently=True,
+            )
+
+        return Response({
+            "detail": detail,
+            "user": UserSummarySerializer(user).data,
+            "tokens": tokens,
+            "is_college_email": college,
+            "requires_owner_approval": requires_owner_approval,
+        })
 
 
 class PasswordResetRequestView(APIView):

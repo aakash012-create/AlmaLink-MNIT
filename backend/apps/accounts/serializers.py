@@ -75,6 +75,12 @@ class AlmaLinkTokenObtainPairSerializer(TokenObtainPairSerializer):
 
         user = User.objects.filter(email=email).first()
         if user and user.check_password(password):
+            if user.account_status == User.AccountStatus.PENDING_EMAIL or (
+                not user.email_verified and user.auth_provider == User.AuthProvider.EMAIL
+            ):
+                raise PermissionDenied(
+                    "Please verify your email with the 6-digit OTP before signing in."
+                )
             if user.account_status == User.AccountStatus.PENDING_APPROVAL:
                 raise PermissionDenied(
                     "Your account uses a non-college email and is waiting for approval from the app owner."

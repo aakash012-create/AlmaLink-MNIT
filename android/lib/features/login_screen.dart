@@ -178,24 +178,23 @@ class _LoginScreenState extends State<LoginScreen> {
         );
         if (result.error != null) {
           setState(() => _error = result.error);
-        } else if (result.pendingApproval) {
-          _passwordCtrl.clear();
-          setState(() {
-            _isRegister = false;
-            _info = result.message ??
-                'Your non-college email request has been sent to the app owner for approval.';
-          });
         } else {
           setState(() {
             _verifyOtpStep = true;
             _info = result.message ??
-                'Account created. Enter the 6-digit OTP sent to your email.';
+                'We sent a 6-digit OTP to your email. Verify it to continue.';
           });
         }
       } else {
         final err = await _api.login(email, password);
         if (err == null) {
           widget.onSignedIn();
+        } else if (err.toLowerCase().contains('verify your email')) {
+          setState(() {
+            _verifyOtpStep = true;
+            _error = err;
+            _info = 'Enter the 6-digit OTP sent to your email or tap Resend.';
+          });
         } else {
           setState(() => _error = err);
         }
@@ -227,11 +226,20 @@ class _LoginScreenState extends State<LoginScreen> {
       _info = null;
     });
     try {
-      final err = await _api.verifyEmailOtp(_emailCtrl.text, code);
-      if (err == null) {
-        widget.onSignedIn();
+      final result = await _api.verifyEmailOtp(_emailCtrl.text, code);
+      if (result.error != null) {
+        setState(() => _error = result.error);
+      } else if (result.pendingApproval) {
+        _passwordCtrl.clear();
+        _otpCtrl.clear();
+        setState(() {
+          _verifyOtpStep = false;
+          _isRegister = false;
+          _info = result.message ??
+              'Email verified! Your request has been sent to the app owner for approval.';
+        });
       } else {
-        setState(() => _error = err);
+        widget.onSignedIn();
       }
     } catch (_) {
       setState(() => _error = 'Unable to verify OTP right now. Check connection and retry.');
@@ -311,15 +319,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           FilledButton(
                             onPressed: _loading ? null : _verifyOtp,
                             style: FilledButton.styleFrom(backgroundColor: AlmaLinkTheme.terracotta),
-                            child: Text(_loading ? 'Please wait...' : 'Verify OTP & Continue'),
+                            child: Text(
+                              _loading
+                                  ? 'Please wait...'
+                                  : (_isNonCollegeEmail
+                                      ? 'Verify Email & Request Approval'
+                                      : 'Verify OTP & Continue'),
+                            ),
                           ),
                           TextButton(
                             onPressed: _loading ? null : _resendOtp,
                             child: const Text('Resend 6-digit OTP'),
-                          ),
-                          TextButton(
-                            onPressed: _loading ? null : widget.onSignedIn,
-                            child: const Text('Verify later & enter app'),
                           ),
                         ] else ...[
                         const Text(
@@ -412,9 +422,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           child: Text(
                             _loading
                                 ? 'Please wait...'
-                                : (_isRegister
-                                    ? (_isNonCollegeEmail ? 'Request Owner Approval' : 'Create Account')
-                                    : 'Sign In'),
+                                : (_isRegister ? 'Create Account & Send OTP' : 'Sign In'),
                           ),
                         ),
                         TextButton(

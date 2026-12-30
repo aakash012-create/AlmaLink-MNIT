@@ -58,8 +58,12 @@ class BlueprintSecurityAndFlowTests(APITestCase):
         }, format="json")
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertTrue(res.data["is_college_email"])
+        self.assertTrue(res.data["requires_email_otp"])
         self.assertFalse(res.data["requires_owner_approval"])
-        self.assertIsNotNone(res.data["tokens"])
+        self.assertIsNone(res.data["tokens"])
+        # Cannot log in before verifying OTP
+        unver_login = self.client.post("/api/v1/auth/login/", {"email": "fresh@mnit.ac.in", "password": "StrongPassword#2026"}, format="json")
+        self.assertEqual(unver_login.status_code, status.HTTP_403_FORBIDDEN)
         # Never expose OTP directly in HTTP JSON responses
         self.assertNotIn("dev_verification_code", res.data)
         self.assertEqual(len(mail.outbox), 1)
@@ -68,9 +72,11 @@ class BlueprintSecurityAndFlowTests(APITestCase):
         ver = self.client.post("/api/v1/auth/verify-email/", {"email": "fresh@mnit.ac.in", "code": code}, format="json")
         self.assertEqual(ver.status_code, status.HTTP_200_OK)
         self.assertTrue(ver.data["user"]["email_verified"])
+        self.assertIsNotNone(ver.data["tokens"])
 
     def test_non_college_email_requires_owner_approval(self):
         # Also confirm spoofed domains are NOT treated as college email.
+        # Non-college signups must FIRST verify OTP before entering the owner approval queue.
         for bad_email in ("alum@gmail.com", "spoof@evilmnit.ac.in", "spoof@mnit.ac.in.evil.com"):
             res = self.client.post("/api/v1/auth/register/", {
                 "email": bad_email,
@@ -81,8 +87,21 @@ class BlueprintSecurityAndFlowTests(APITestCase):
             }, format="json")
             self.assertEqual(res.status_code, status.HTTP_201_CREATED)
             self.assertFalse(res.data["is_college_email"])
+            self.assertTrue(res.data["requires_email_otp"])
             self.assertTrue(res.data["requires_owner_approval"])
             self.assertIsNone(res.data["tokens"])
+            # Must NOT appear in owner approval queue until OTP is verified
+            self.assertEqual(User.objects.get(email=bad_email).account_status, User.AccountStatus.PENDING_EMAIL)
+
+        # Verify OTP for all 3 non-college applicants -> moves them to pending_approval (still NO tokens!)
+        for bad_email in ("alum@gmail.com", "spoof@evilmnit.ac.in", "spoof@mnit.ac.in.evil.com"):
+            code = EmailVerificationCode.objects.filter(user__email=bad_email, used=False).latest("created_at").code
+            ver = self.client.post("/api/v1/auth/verify-email/", {"email": bad_email, "code": code}, format="json")
+            self.assertEqual(ver.status_code, status.HTTP_200_OK)
+            self.assertTrue(ver.data["user"]["email_verified"])
+            self.assertTrue(ver.data["requires_owner_approval"])
+            self.assertIsNone(ver.data["tokens"])
+            self.assertEqual(User.objects.get(email=bad_email).account_status, User.AccountStatus.PENDING_APPROVAL)
 
         # Wrong password must return 401 (don't leak approval status).
         wrong = self.client.post("/api/v1/auth/login/", {"email": "alum@gmail.com", "password": "WrongPassword!"}, format="json")

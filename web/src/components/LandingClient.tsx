@@ -70,7 +70,12 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
       await refreshAuth();
       router.push("/messages");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to sign in.");
+      const message = err instanceof Error ? err.message : "Unable to sign in.";
+      setError(message);
+      if (message.toLowerCase().includes("verify your email")) {
+        setInfo("Enter the 6-digit OTP sent to your email or tap Resend.");
+        setModal("verify");
+      }
     } finally {
       setLoading(false);
     }
@@ -84,6 +89,7 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
     try {
       const res = await apiRequest<{
         tokens: { access: string; refresh: string } | null;
+        requires_email_otp?: boolean;
         requires_owner_approval?: boolean;
         message?: string;
       }>("/auth/register/", {
@@ -99,17 +105,7 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
           approval_note: approvalNote.trim(),
         }),
       });
-      if (res.requires_owner_approval || !res.tokens) {
-        setInfo(
-          res.message ||
-            "Your non-college email request has been sent to the app owner for approval."
-        );
-        setModal("pending");
-        return;
-      }
-      saveTokens(res.tokens.access, res.tokens.refresh);
-      await refreshAuth();
-      setInfo(res.message || "Check your college email for the 6-digit OTP code.");
+      setInfo(res.message || "Check your email for the 6-digit OTP code.");
       setModal("verify");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed.");
@@ -123,10 +119,23 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
     setLoading(true);
     setError("");
     try {
-      await apiRequest("/auth/verify-email/", {
+      const res = await apiRequest<{
+        detail?: string;
+        tokens?: { access: string; refresh: string } | null;
+        requires_owner_approval?: boolean;
+      }>("/auth/verify-email/", {
         method: "POST",
         body: JSON.stringify({ email: email.trim().toLowerCase(), code: otpCode.trim() }),
       });
+      if (res.requires_owner_approval || !res.tokens) {
+        setInfo(
+          res.detail ||
+            "Email verified! Your non-college email request has been sent to the app owner for approval."
+        );
+        setModal("pending");
+        return;
+      }
+      saveTokens(res.tokens.access, res.tokens.refresh);
       await refreshAuth();
       router.push("/messages");
     } catch (err) {
@@ -344,7 +353,7 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
                   <input className="input" placeholder="Reason / Relation to MNIT (for owner)" value={approvalNote} onChange={(e) => setApprovalNote(e.target.value)} />
                 )}
                 <button type="submit" disabled={loading} className="btn btn-primary" style={{ width: "100%" }}>
-                  {loading ? "Submitting..." : nonCollege ? "Request Owner Approval" : "Create Account & Send OTP"}
+                  {loading ? "Submitting..." : "Create Account & Send OTP"}
                 </button>
                 <div style={{ textAlign: "center" }}>
                   <button
@@ -372,13 +381,10 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 />
                 <button type="submit" disabled={loading} className="btn btn-primary">
-                  {loading ? "Verifying..." : "Verify & Open Chats"}
+                  {loading ? "Verifying..." : nonCollege ? "Verify Email & Request Approval" : "Verify & Open Chats"}
                 </button>
                 <button type="button" disabled={loading} className="btn btn-sm" onClick={handleResendOtp}>
                   Resend 6-digit OTP
-                </button>
-                <button type="button" className="btn btn-sm" onClick={() => router.push("/messages")}>
-                  Verify later &amp; continue
                 </button>
               </form>
             )}

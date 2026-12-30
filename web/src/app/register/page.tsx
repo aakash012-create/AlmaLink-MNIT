@@ -37,6 +37,7 @@ export default function RegisterPage() {
     try {
       const res = await apiRequest<{
         tokens: { access: string; refresh: string } | null;
+        requires_email_otp?: boolean;
         requires_owner_approval?: boolean;
         message?: string;
       }>("/auth/register/", {
@@ -47,17 +48,10 @@ export default function RegisterPage() {
           admission_year: form.admission_year ? Number(form.admission_year) : null,
         }),
       });
-      if (res.requires_owner_approval || !res.tokens) {
-        setMsg(
-          res.message ||
-            "Your non-college email request has been sent to the app owner. You can sign in once approved."
-        );
-        setStep("pending");
-        return;
-      }
-      saveTokens(res.tokens.access, res.tokens.refresh);
-      await refreshAuth();
-      setMsg(res.message || "Check your college email (or backend console in local dev) for the 6-digit verification code.");
+      setMsg(
+        res.message ||
+          "We sent a 6-digit OTP to your email. Please verify it to continue."
+      );
       setStep("verify");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed.");
@@ -103,10 +97,23 @@ export default function RegisterPage() {
     setLoading(true);
     setError("");
     try {
-      await apiRequest("/auth/verify-email/", {
+      const res = await apiRequest<{
+        detail?: string;
+        tokens?: { access: string; refresh: string } | null;
+        requires_owner_approval?: boolean;
+      }>("/auth/verify-email/", {
         method: "POST",
         body: JSON.stringify({ email: form.email.trim().toLowerCase(), code: otpCode.trim() }),
       });
+      if (res.requires_owner_approval || !res.tokens) {
+        setMsg(
+          res.detail ||
+            "Email verified! Your non-college account request has been sent to the app owner for approval."
+        );
+        setStep("pending");
+        return;
+      }
+      saveTokens(res.tokens.access, res.tokens.refresh);
       await refreshAuth();
       router.push("/onboarding");
     } catch (err) {
@@ -167,11 +174,7 @@ export default function RegisterPage() {
                 />
               )}
               <button type="submit" disabled={loading} className="btn btn-primary">
-                {loading
-                  ? "Submitting..."
-                  : nonCollege
-                    ? "Request Owner Approval"
-                    : "Create Account & Send OTP"}
+                {loading ? "Submitting..." : "Create Account & Send OTP"}
               </button>
             </form>
           </>
@@ -190,9 +193,10 @@ export default function RegisterPage() {
               value={otpCode}
               onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
             />
-            <button type="submit" disabled={loading} className="btn btn-primary">{loading ? "Verifying..." : "Verify & Continue Onboarding"}</button>
+            <button type="submit" disabled={loading} className="btn btn-primary">
+              {loading ? "Verifying..." : nonCollege ? "Verify Email & Request Approval" : "Verify & Continue Onboarding"}
+            </button>
             <button type="button" disabled={loading} className="btn btn-sm" onClick={handleResendOtp}>Resend 6-digit OTP</button>
-            <button type="button" className="btn btn-sm" onClick={() => router.push("/onboarding")}>Verify later &amp; complete profile</button>
           </form>
         )}
 

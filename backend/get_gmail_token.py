@@ -11,6 +11,7 @@ Requires a Google Cloud OAuth 2.0 Web Client ID & Secret with:
 """
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 import webbrowser
@@ -78,8 +79,16 @@ def main() -> None:
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         method="POST",
     )
-    with urlopen(req, timeout=15) as resp:
-        tokens = json.loads(resp.read().decode("utf-8"))
+    try:
+        with urlopen(req, timeout=15) as resp:
+            tokens = json.loads(resp.read().decode("utf-8"))
+    except HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="ignore")
+        raise SystemExit(
+            f"\nToken exchange failed (HTTP {exc.code}): {err_body}\n"
+            "Double-check that the Web Client Secret matches the exact Web Client ID "
+            "(if you can't view it, click '+ Add secret' in Google Cloud Console and use the new one)."
+        ) from exc
 
     refresh_token = tokens.get("refresh_token")
     if not refresh_token:
