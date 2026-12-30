@@ -1,21 +1,46 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Megaphone } from "lucide-react";
+import { ArrowUpRight, Sparkles } from "lucide-react";
 import type { AdItem } from "@/lib/types";
 import { apiRequest } from "@/services/api";
+
+export type AdVariant = "feed" | "rail" | "chat" | "reel";
 
 interface Props {
   placement: "feed_inline" | "chat_list" | "sidebar_rail";
   compact?: boolean;
+  variant?: AdVariant;
   ad?: AdItem;
 }
 
-export function SponsoredAdCard({ placement, compact = false, ad: propAd }: Props) {
+function getDomain(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+function getInitials(name: string): string {
+  return (name || "AD")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+export function SponsoredAdCard({ placement, compact = false, variant, ad: propAd }: Props) {
+  const mode: AdVariant = variant || (compact ? (placement === "chat_list" ? "chat" : "rail") : "feed");
   const [ad, setAd] = useState<AdItem | null>(propAd || null);
+  const [imgFailed, setImgFailed] = useState(false);
+  const cardRef = useRef<HTMLElement | null>(null);
   const trackedRef = useRef<string | null>(null);
 
   useEffect(() => {
+    setImgFailed(false);
     if (propAd) {
       setAd(propAd);
       return;
@@ -33,13 +58,34 @@ export function SponsoredAdCard({ placement, compact = false, ad: propAd }: Prop
     return () => { alive = false; };
   }, [placement, propAd]);
 
+  // Viewability-based impression tracking (fires once ad is actually visible in viewport)
   useEffect(() => {
-    if (!ad || trackedRef.current === ad.id) return;
-    trackedRef.current = ad.id;
-    apiRequest(`/ads/${ad.id}/impression/`, { method: "POST" }).catch(() => {});
+    const el = cardRef.current;
+    if (!ad || !el || trackedRef.current === ad.id) return;
+    if (typeof IntersectionObserver === "undefined") {
+      trackedRef.current = ad.id;
+      apiRequest(`/ads/${ad.id}/impression/`, { method: "POST" }).catch(() => {});
+      return;
+    }
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && trackedRef.current !== ad.id) {
+          trackedRef.current = ad.id;
+          apiRequest(`/ads/${ad.id}/impression/`, { method: "POST" }).catch(() => {});
+          io.disconnect();
+        }
+      },
+      { threshold: 0.4 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
   }, [ad]);
 
   if (!ad) return null;
+
+  const domain = getDomain(ad.target_url);
+  const hasImage = Boolean(ad.image_url && !imgFailed);
+  const cta = ad.cta_label || "Learn More";
 
   async function handleClick() {
     if (!ad) return;
@@ -51,70 +97,180 @@ export function SponsoredAdCard({ placement, compact = false, ad: propAd }: Prop
     window.open(ad.target_url, "_blank", "noopener,noreferrer");
   }
 
-  if (compact) {
+  // 1. Full-screen Instagram Reels native ad slide
+  if (mode === "reel") {
     return (
-      <div
-        className="card"
-        style={{
-          padding: 12,
-          border: "1px solid rgba(184,139,74,0.35)",
-          background: "linear-gradient(135deg, rgba(250,243,234,0.9), rgba(246,236,224,0.85))",
-        }}
-      >
-        <div className="row-between" style={{ marginBottom: 6 }}>
-          <span className="pill" style={{ fontSize: 10, padding: "2px 7px", background: "rgba(184,92,67,0.12)", color: "var(--primary)" }}>
-            <Megaphone size={10} /> Sponsored
-          </span>
-          <span className="muted" style={{ fontSize: 10.5 }}>{ad.sponsor_name}</span>
-        </div>
-        {ad.image_url && (
-          <img
-            src={ad.image_url}
-            alt={ad.title}
-            style={{ width: "100%", height: 112, objectFit: "cover", borderRadius: 8, marginBottom: 8 }}
-          />
+      <section ref={cardRef} className="ad-reel-slide" aria-label={`Sponsored: ${ad.sponsor_name}`}>
+        {hasImage && (
+          <>
+            <img src={ad.image_url} alt="" aria-hidden="true" className="ad-reel-bg-blur" />
+            <div className="ad-reel-media-frame" onClick={handleClick}>
+              <img
+                src={ad.image_url}
+                alt={ad.title}
+                onError={() => setImgFailed(true)}
+                className="ad-reel-media"
+              />
+            </div>
+          </>
         )}
-        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 3 }}>{ad.title}</div>
-        {ad.body && <p className="muted" style={{ margin: "0 0 8px", fontSize: 11.5, lineHeight: 1.35 }}>{ad.body}</p>}
-        <button type="button" onClick={handleClick} className="btn btn-primary btn-sm" style={{ width: "100%", justifyContent: "center" }}>
-          {ad.cta_label || "Learn More"} <ExternalLink size={11} />
-        </button>
-      </div>
+        <div className="ad-reel-scrim" />
+        <div className="ad-reel-overlay">
+          <div className="row" style={{ gap: 10, marginBottom: 10 }}>
+            <div className="ad-avatar-dark">{getInitials(ad.sponsor_name)}</div>
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ fontSize: 15, color: "#fff", display: "block" }}>{ad.sponsor_name}</strong>
+              <span className="ad-reel-badge">
+                <Sparkles size={10} /> Sponsored{domain ? ` · ${domain}` : ""}
+              </span>
+            </div>
+          </div>
+          <h3 style={{ margin: "0 0 6px", fontSize: 20, lineHeight: 1.25, color: "#fff" }}>{ad.title}</h3>
+          {ad.body && (
+            <p style={{ margin: "0 0 14px", fontSize: 13.5, lineHeight: 1.4, color: "rgba(255,255,255,0.88)" }}>
+              {ad.body}
+            </p>
+          )}
+          <button type="button" onClick={handleClick} className="ad-reel-cta">
+            <span>{cta}</span>
+            <ArrowUpRight size={17} />
+          </button>
+        </div>
+      </section>
     );
   }
 
-  return (
-    <article
-      className="card"
-      style={{
-        border: "1px solid rgba(184,139,74,0.4)",
-        background: "linear-gradient(135deg, rgba(250,243,234,0.95), rgba(246,236,224,0.9))",
-      }}
-    >
-      <div className="row-between" style={{ marginBottom: 10 }}>
-        <div className="row">
-          <div className="avatar" style={{ background: "rgba(184,92,67,0.14)", color: "var(--primary)" }}>
-            <Megaphone size={16} />
+  // 2. Slim WhatsApp-style horizontal chat list ad banner
+  if (mode === "chat") {
+    return (
+      <section ref={cardRef} className="ad-chat-bar" onClick={handleClick} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && handleClick()}>
+        {hasImage ? (
+          <img
+            src={ad.image_url}
+            alt={ad.title}
+            onError={() => setImgFailed(true)}
+            className="ad-chat-thumb"
+          />
+        ) : (
+          <div className="ad-chat-thumb ad-chat-thumb-fallback">{getInitials(ad.sponsor_name)}</div>
+        )}
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="row" style={{ gap: 6, marginBottom: 2 }}>
+            <span className="ad-chip">Ad</span>
+            <span className="muted" style={{ fontSize: 10.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {ad.sponsor_name}
+            </span>
           </div>
-          <div>
-            <strong style={{ fontSize: 14 }}>{ad.sponsor_name}</strong>
-            <div className="muted" style={{ fontSize: 11.5 }}>Sponsored · AlmaLink MNIT Ads</div>
+          <div style={{ fontWeight: 700, fontSize: 12.5, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {ad.title}
           </div>
         </div>
-        <span className="pill" style={{ fontSize: 10.5 }}>Ad</span>
+        <button
+          type="button"
+          className="ad-mini-cta"
+          onClick={(e) => {
+            e.stopPropagation();
+            void handleClick();
+          }}
+        >
+          {cta} <ArrowUpRight size={12} />
+        </button>
+      </section>
+    );
+  }
+
+  // 3. Desktop Right Rail compact card
+  if (mode === "rail") {
+    return (
+      <article ref={cardRef} className="ad-rail-card">
+        {hasImage && (
+          <div className="ad-rail-media-wrap" onClick={handleClick}>
+            <img
+              src={ad.image_url}
+              alt={ad.title}
+              onError={() => setImgFailed(true)}
+              className="ad-rail-media"
+            />
+            <span className="ad-media-badge">Sponsored</span>
+          </div>
+        )}
+        <div style={{ padding: 12 }}>
+          <div className="row-between" style={{ marginBottom: 4 }}>
+            <div className="row" style={{ gap: 6, minWidth: 0 }}>
+              <div className="ad-avatar-sm">{getInitials(ad.sponsor_name)}</div>
+              <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {ad.sponsor_name}
+              </span>
+            </div>
+            {!hasImage && <span className="ad-chip">Sponsored</span>}
+          </div>
+          <div style={{ fontWeight: 700, fontSize: 13.5, lineHeight: 1.3, marginBottom: 3, color: "var(--ink)" }}>
+            {ad.title}
+          </div>
+          {ad.body && (
+            <p className="muted" style={{ margin: "0 0 9px", fontSize: 11.8, lineHeight: 1.38 }}>
+              {ad.body}
+            </p>
+          )}
+          <button type="button" onClick={handleClick} className="btn btn-primary btn-sm" style={{ width: "100%", justifyContent: "center" }}>
+            {cta} <ArrowUpRight size={13} />
+          </button>
+        </div>
+      </article>
+    );
+  }
+
+  // 4. Native Instagram / Facebook-style Campus Feed sponsored post
+  return (
+    <article ref={cardRef} className="ad-feed-card">
+      <div className="ig-post-header">
+        <div className="row" style={{ gap: 10, minWidth: 0 }}>
+          <div className="ad-avatar">{getInitials(ad.sponsor_name)}</div>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ fontSize: 14, display: "block", color: "var(--ink)" }}>{ad.sponsor_name}</strong>
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              Sponsored{domain ? ` · ${domain}` : ""}
+            </div>
+          </div>
+        </div>
+        <span className="ad-chip">Sponsored</span>
       </div>
-      {ad.image_url && (
-        <img
-          src={ad.image_url}
-          alt={ad.title}
-          style={{ width: "100%", maxHeight: 260, objectFit: "cover", borderRadius: 10, marginBottom: 10 }}
-        />
+
+      {hasImage && (
+        <div className="ad-feed-media-wrap" onClick={handleClick}>
+          <img
+            src={ad.image_url}
+            alt={ad.title}
+            onError={() => setImgFailed(true)}
+            className="ad-feed-media"
+            loading="lazy"
+          />
+        </div>
       )}
-      <h3 style={{ margin: "0 0 6px", fontSize: 16 }}>{ad.title}</h3>
-      {ad.body && <p style={{ margin: "0 0 12px", fontSize: 13.5, lineHeight: 1.45 }}>{ad.body}</p>}
-      <button type="button" onClick={handleClick} className="btn btn-primary btn-sm">
-        {ad.cta_label || "Learn More"} <ExternalLink size={13} />
-      </button>
+
+      <div className="ad-feed-cta-strip" onClick={handleClick}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          {domain && <div className="muted" style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.04em" }}>{domain}</div>}
+          <div style={{ fontWeight: 700, fontSize: 15, color: "var(--ink)", lineHeight: 1.28 }}>{ad.title}</div>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            void handleClick();
+          }}
+        >
+          {cta} <ArrowUpRight size={14} />
+        </button>
+      </div>
+
+      {ad.body && (
+        <p style={{ margin: 0, padding: "10px 14px 14px", fontSize: 13.5, lineHeight: 1.45, color: "var(--ink)" }}>
+          <strong style={{ marginRight: 6 }}>{ad.sponsor_name}</strong>
+          {ad.body}
+        </p>
+      )}
     </article>
   );
 }

@@ -326,7 +326,7 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
                 <input className="input" required placeholder="Full Name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
                 <input className="input" type="email" required placeholder="College Email (name@mnit.ac.in)" value={email} onChange={(e) => setEmail(e.target.value)} />
                 {nonCollege && (
-                  <div style={{ background: "#FEF3C7", color: "#92400E", padding: "8px 10px", borderRadius: 8, fontSize: 12 }}>
+                  <div style={{ background: "var(--warning-soft)", color: "var(--warning-ink)", padding: "8px 10px", borderRadius: 8, fontSize: 12 }}>
                     <strong>Non-college email:</strong> Account will wait for app owner approval.
                   </div>
                 )}
@@ -385,7 +385,7 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
 
             {modal === "pending" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ background: "#FEF3C7", color: "#92400E", padding: 12, borderRadius: 10, fontSize: 13 }}>
+                <div style={{ background: "var(--warning-soft)", color: "var(--warning-ink)", padding: 12, borderRadius: 10, fontSize: 13 }}>
                   {info}
                 </div>
                 <button type="button" className="btn btn-primary" onClick={() => openModal("login")}>
@@ -395,12 +395,12 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
             )}
 
             {info && modal !== "pending" && (
-              <div className="pill" style={{ display: "block", marginTop: 10, background: "#ECFDF5", color: "#065F46" }}>
+              <div className="pill" style={{ display: "block", marginTop: 10, background: "var(--success-soft)", color: "var(--success-ink)" }}>
                 {info}
               </div>
             )}
             {error && (
-              <p className="muted" style={{ marginTop: 10, color: "#B91C1C", fontWeight: 600 }}>
+              <p className="muted" style={{ marginTop: 10, color: "var(--danger-ink)", fontWeight: 600 }}>
                 {error}
               </p>
             )}

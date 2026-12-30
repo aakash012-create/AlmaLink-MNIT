@@ -45,11 +45,20 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
   const [events, setEvents] = useState<CampusEvent[]>([]);
   const [opps, setOpps] = useState<OpportunityItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [showRightRail, setShowRightRail] = useState(false);
 
   useEffect(() => {
     const saved = (localStorage.getItem("almalink_theme") as ThemeMode | null) || "rajasthan";
     setTheme(saved);
     document.documentElement.setAttribute("data-theme", saved === "rajasthan" ? "" : saved);
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1121px)");
+    setShowRightRail(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setShowRightRail(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
   }, []);
 
   useEffect(() => {
@@ -61,20 +70,68 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
       return;
     }
     let alive = true;
+
+    // Fetch lightweight unread badge count (cached 30s per tab session to speed up page switches).
+    const notifCacheKey = `almalink_notif_count_${user.id}`;
+    const cachedNotif = (() => {
+      try {
+        const raw = sessionStorage.getItem(notifCacheKey);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { count: number; ts: number };
+        if (Date.now() - parsed.ts < 30_000) return parsed.count;
+      } catch {}
+      return null;
+    })();
+    if (cachedNotif !== null) {
+      setUnreadCount(cachedNotif);
+    } else {
+      apiRequest<{ read_at: string | null }[] | { results: { read_at: string | null }[] }>("/notifications/")
+        .then((nRes) => {
+          if (!alive) return;
+          const cnt = unwrapList(nRes).filter((n) => !n.read_at).length;
+          setUnreadCount(cnt);
+          try { sessionStorage.setItem(notifCacheKey, JSON.stringify({ count: cnt, ts: Date.now() })); } catch {}
+        })
+        .catch(() => {});
+    }
+
+    // Only load desktop right-rail widgets when the rail is actually visible (>1120px).
+    if (!showRightRail) return () => { alive = false; };
+
+    const railCacheKey = `almalink_rail_${user.id}`;
+    try {
+      const raw = sessionStorage.getItem(railCacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          suggested: MemberProfile[]; events: CampusEvent[]; opps: OpportunityItem[]; ts: number;
+        };
+        if (Date.now() - parsed.ts < 60_000) {
+          setSuggested(parsed.suggested);
+          setEvents(parsed.events);
+          setOpps(parsed.opps);
+          return () => { alive = false; };
+        }
+      }
+    } catch {}
+
     Promise.allSettled([
       apiRequest<MemberProfile[] | { results: MemberProfile[] }>("/users/"),
       apiRequest<CampusEvent[] | { results: CampusEvent[] }>("/events/"),
       apiRequest<OpportunityItem[] | { results: OpportunityItem[] }>("/opportunities/"),
-      apiRequest<{ read_at: string | null }[] | { results: { read_at: string | null }[] }>("/notifications/"),
-    ]).then(([uRes, eRes, oRes, nRes]) => {
+    ]).then(([uRes, eRes, oRes]) => {
       if (!alive) return;
-      if (uRes.status === "fulfilled") setSuggested(unwrapList(uRes.value).filter((m) => m.user_id !== user.id).slice(0, 3));
-      if (eRes.status === "fulfilled") setEvents(unwrapList(eRes.value).slice(0, 2));
-      if (oRes.status === "fulfilled") setOpps(unwrapList(oRes.value).slice(0, 2));
-      if (nRes.status === "fulfilled") setUnreadCount(unwrapList(nRes.value).filter((n) => !n.read_at).length);
+      const nextSuggested = uRes.status === "fulfilled" ? unwrapList(uRes.value).filter((m) => m.user_id !== user.id).slice(0, 3) : [];
+      const nextEvents = eRes.status === "fulfilled" ? unwrapList(eRes.value).slice(0, 2) : [];
+      const nextOpps = oRes.status === "fulfilled" ? unwrapList(oRes.value).slice(0, 2) : [];
+      setSuggested(nextSuggested);
+      setEvents(nextEvents);
+      setOpps(nextOpps);
+      try {
+        sessionStorage.setItem(railCacheKey, JSON.stringify({ suggested: nextSuggested, events: nextEvents, opps: nextOpps, ts: Date.now() }));
+      } catch {}
     });
     return () => { alive = false; };
-  }, [user]);
+  }, [user, showRightRail]);
 
   function cycleTheme() {
     const next: ThemeMode = theme === "rajasthan" ? "dark" : theme === "dark" ? "blueprint" : "rajasthan";
@@ -206,7 +263,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
         </main>
 
         <aside className="right-rail" aria-label="Suggestions and highlights">
-          {user && <SponsoredAdCard placement="sidebar_rail" compact />}
+          {user && showRightRail && <SponsoredAdCard placement="sidebar_rail" compact />}
           <div className="card">
             <div className="row-between" style={{ marginBottom: 8 }}>
               <strong style={{ fontSize: 13.5 }}>Community Members</strong>

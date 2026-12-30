@@ -37,7 +37,7 @@ export default function EventsPage() {
           capacity: form.capacity ? Number(form.capacity) : null,
         }),
       });
-      setForm({ title: "", description: "", venue: "OAT, MNIT Jaipur", starts_at: "", capacity: "" });
+      setForm({ title: "", description: "", venue: "MNIT Jaipur", starts_at: "", capacity: "" });
       setShowForm(false);
       load();
     } catch (err) {
@@ -59,7 +59,7 @@ export default function EventsPage() {
       <div className="hero-banner" style={{ minHeight: 174 }}>
         <img className="bg-art" src="/assets/03-web-modules/02-events-oat-banner-1200x320.svg" alt="MNIT Open Air Theatre" />
         <div className="overlay-content">
-          <span className="pill">Phase 2 · MNIT Open Air Theatre (OAT)</span>
+          <span className="pill">Phase 2 · MNIT Open Air Theatre</span>
           <h2>Campus Events &amp; Reunions</h2>
           <p>Discover and organize chapter meetups, tech circles, inter-hostel sports evenings, and alumni homecomings.</p>
         </div>

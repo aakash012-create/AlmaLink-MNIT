@@ -373,7 +373,7 @@ export default function FeedPage() {
       </div>
 
       {loading ? (
-        <div className="card muted">Loading posts from API...</div>
+        <div className="card muted">Loading posts...</div>
       ) : posts.length === 0 ? (
         <div className="card muted" style={{ textAlign: "center", padding: 36 }}>
           <ImagePlus size={28} style={{ opacity: 0.6, marginBottom: 8 }} />

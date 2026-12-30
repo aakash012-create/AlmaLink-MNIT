@@ -62,7 +62,7 @@ export default function ForgotPasswordPage() {
             <button type="submit" className="btn btn-primary">Update Password</button>
           </form>
         )}
-        {error && <p className="muted" style={{ color: "#B91C1C", marginTop: 10 }}>{error}</p>}
+        {error && <p className="muted" style={{ color: "var(--danger-ink)", marginTop: 10 }}>{error}</p>}
         <div className="divider" />
         <Link href="/login" className="muted">← Back to Sign In</Link>
       </div>

@@ -144,7 +144,7 @@ export default function RegisterPage() {
               <input className="input" placeholder="Full Name" required value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
               <input className="input" type="email" placeholder="College Email (name@mnit.ac.in)" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               {nonCollege && (
-                <div style={{ background: "#FEF3C7", color: "#92400E", padding: "10px 12px", borderRadius: 10, fontSize: 12.5, lineHeight: 1.4 }}>
+                <div style={{ background: "var(--warning-soft)", color: "var(--warning-ink)", padding: "10px 12px", borderRadius: 10, fontSize: 12.5, lineHeight: 1.4 }}>
                   <strong>Non-college email detected:</strong> Your account will be held in the Owner Approval queue until the app owner approves it.
                 </div>
               )}
@@ -198,7 +198,7 @@ export default function RegisterPage() {
 
         {step === "pending" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ background: "#FEF3C7", color: "#92400E", padding: 14, borderRadius: 12, fontSize: 13.5, lineHeight: 1.45 }}>
+            <div style={{ background: "var(--warning-soft)", color: "var(--warning-ink)", padding: 14, borderRadius: 12, fontSize: 13.5, lineHeight: 1.45 }}>
               <strong>Request Submitted — Pending Owner Approval</strong>
               <p style={{ margin: "6px 0 0" }}>{msg}</p>
             </div>
@@ -206,7 +206,7 @@ export default function RegisterPage() {
           </div>
         )}
 
-        {error && <p className="muted" style={{ color: "#B91C1C", fontWeight: 600, marginTop: 10 }}>{error}</p>}
+        {error && <p className="muted" style={{ color: "var(--danger-ink)", fontWeight: 600, marginTop: 10 }}>{error}</p>}
         <div className="divider" />
         <div className="row-between muted">
           <Link href="/login">Already have an account?</Link>

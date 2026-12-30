@@ -101,7 +101,11 @@ class ConversationSerializer(serializers.ModelSerializer):
         )
 
     def get_last_message(self, obj: Conversation):
-        msg = obj.messages.select_related("sender__profile").prefetch_related("attachments").order_by("-created_at").first()
+        prefetched = getattr(obj, "prefetched_messages", None)
+        if prefetched is not None:
+            msg = prefetched[0] if prefetched else None
+        else:
+            msg = obj.messages.select_related("sender__profile").prefetch_related("attachments").order_by("-created_at").first()
         if not msg:
             return None
         if msg.is_deleted:

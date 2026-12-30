@@ -291,7 +291,7 @@ export default function AdminPanelPage() {
       <div className="hero-banner dark-art" style={{ minHeight: 168 }}>
         <img className="bg-art" src="/assets/03-web-modules/08-admin-trust-banner-1200x240.svg" alt="Amer Fort ramparts" />
         <div className="overlay-content">
-          <span className="pill" style={{ background: "rgba(217,167,96,0.25)", color: "#F1D39A" }}>Owner &amp; Trust Dashboard</span>
+          <span className="pill pill-hero">Owner &amp; Trust Dashboard</span>
           <h2>Access Approvals, Email OTP &amp; Audit Logs</h2>
           <p>
             Approve non-college requests, send &amp; verify 6-digit email OTPs, verify students &amp; alumni, and inspect audit logs.
@@ -299,15 +299,15 @@ export default function AdminPanelPage() {
         </div>
       </div>
 
-      {statusMsg && <div className="card" style={{ background: "#ECFDF5", color: "#065F46", fontWeight: 600 }}>{statusMsg}</div>}
-      {error && <div className="card muted" style={{ color: "#B91C1C", fontWeight: 600 }}>{error}</div>}
+      {statusMsg && <div className="card" style={{ background: "var(--success-soft)", color: "var(--success-ink)", fontWeight: 600 }}>{statusMsg}</div>}
+      {error && <div className="card muted" style={{ color: "var(--danger-ink)", fontWeight: 600 }}>{error}</div>}
 
       {overview && (
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
             <div className="card">
               <div className="muted" style={{ fontSize: 12 }}>Pending Approvals</div>
-              <div style={{ fontSize: 26, fontWeight: 800, color: overview.pending_approvals > 0 ? "#B45309" : "var(--text)" }}>
+              <div style={{ fontSize: 26, fontWeight: 800, color: overview.pending_approvals > 0 ? "var(--warning-ink)" : "var(--ink)" }}>
                 {overview.pending_approvals}
               </div>
             </div>
@@ -336,8 +336,8 @@ export default function AdminPanelPage() {
                 className="pill"
                 style={
                   overview.google_oauth_enabled
-                    ? { background: "#ECFDF5", color: "#065F46" }
-                    : { background: "#FEF3C7", color: "#92400E" }
+                    ? { background: "var(--success-soft)", color: "var(--success-ink)" }
+                    : { background: "var(--warning-soft)", color: "var(--warning-ink)" }
                 }
               >
                 Google Sign-In: {overview.google_oauth_enabled ? "Configured" : "Not configured"}
@@ -347,8 +347,8 @@ export default function AdminPanelPage() {
                   className="pill"
                   style={
                     overview.email_delivery.configured
-                      ? { background: "#ECFDF5", color: "#065F46" }
-                      : { background: "#FEF3C7", color: "#92400E" }
+                      ? { background: "var(--success-soft)", color: "var(--success-ink)" }
+                      : { background: "var(--warning-soft)", color: "var(--warning-ink)" }
                   }
                 >
                   Email OTP: {overview.email_delivery.configured ? `${overview.email_delivery.mode === "gmail_api" ? "Gmail API" : "SMTP"} (${overview.email_delivery.from_email || overview.email_delivery.host})` : `Not live (${overview.email_delivery.mode})`}
@@ -406,7 +406,7 @@ export default function AdminPanelPage() {
                     </span>
                     <span className="pill" style={{ fontSize: 11 }}>{u.auth_provider}</span>
                     <span className="pill" style={{ fontSize: 11 }}>{u.account_status}</span>
-                    <span className="pill" style={{ fontSize: 11, background: u.email_verified ? "#ECFDF5" : "#FEF3C7", color: u.email_verified ? "#065F46" : "#92400E" }}>
+                    <span className="pill" style={{ fontSize: 11, background: u.email_verified ? "var(--success-soft)" : "var(--warning-soft)", color: u.email_verified ? "var(--success-ink)" : "var(--warning-ink)" }}>
                       {u.email_verified ? "Email verified" : "Unverified"}
                     </span>
                   </div>
@@ -464,7 +464,7 @@ export default function AdminPanelPage() {
         ) : (
           <>
             {otpDelivery && !otpDelivery.configured && (
-              <div style={{ background: "#FEF3C7", color: "#92400E", padding: 12, borderRadius: 10, fontSize: 12.5, lineHeight: 1.45, marginBottom: 14 }}>
+              <div style={{ background: "var(--warning-soft)", color: "var(--warning-ink)", padding: 12, borderRadius: 10, fontSize: 12.5, lineHeight: 1.45, marginBottom: 14 }}>
                 <strong>Email sending is not live yet (mode: {otpDelivery.mode}).</strong> Random 6-digit OTPs are generated and saved,
                 but Render Free blocks SMTP ports 25/465/587. To send directly from your own Gmail over HTTPS (port 443), run{" "}
                 <code>python backend/get_gmail_token.py</code> on your PC and add these 4 variables in Render → Environment:
@@ -540,14 +540,14 @@ export default function AdminPanelPage() {
               otpRows.map((row) => (
                 <div key={row.id} className="row-between muted" style={{ padding: "7px 0", borderTop: "1px solid var(--border)", flexWrap: "wrap", gap: 6, fontSize: 12.5 }}>
                   <span>
-                    <strong style={{ color: "var(--text)" }}>{row.user_email}</strong> · {row.purpose}
+                    <strong style={{ color: "var(--ink)" }}>{row.user_email}</strong> · {row.purpose}
                     {" "}
                     <span
                       className="pill"
                       style={{
                         fontSize: 10.5,
-                        background: row.status === "active" ? "#DBEAFE" : row.status === "used" ? "#ECFDF5" : "#F3F4F6",
-                        color: row.status === "active" ? "#1E40AF" : row.status === "used" ? "#065F46" : "#6B7280",
+                        background: row.status === "active" ? "var(--info-soft)" : row.status === "used" ? "var(--success-soft)" : "var(--neutral-soft)",
+                        color: row.status === "active" ? "var(--info-ink)" : row.status === "used" ? "var(--success-ink)" : "var(--neutral-ink)",
                       }}
                     >
                       {row.status}
@@ -608,7 +608,7 @@ export default function AdminPanelPage() {
                     <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                       <strong>{ad.sponsor_name} — {ad.title}</strong>
                       <span className="pill" style={{ fontSize: 10.5 }}>{ad.placement}</span>
-                      <span className="pill" style={{ fontSize: 10.5, background: ad.is_active ? "#ECFDF5" : "#F3F4F6", color: ad.is_active ? "#065F46" : "#6B7280" }}>
+                      <span className="pill" style={{ fontSize: 10.5, background: ad.is_active ? "var(--success-soft)" : "var(--neutral-soft)", color: ad.is_active ? "var(--success-ink)" : "var(--neutral-ink)" }}>
                         {ad.is_active ? "Active" : "Paused"}
                       </span>
                     </div>

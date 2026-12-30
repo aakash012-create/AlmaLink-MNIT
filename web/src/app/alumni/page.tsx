@@ -85,7 +85,7 @@ export default function AlumniPage() {
       <div className="hero-banner dark-art" style={{ minHeight: 176 }}>
         <img className="bg-art" src="/assets/03-web-modules/07-profile-cover-original-1200x280.svg" alt="Original heritage dusk skyline" />
         <div className="overlay-content">
-          <span className="pill" style={{ background: "rgba(217,167,96,0.25)", color: "#F1D39A" }}>Alumni Connect</span>
+          <span className="pill pill-hero">Alumni Connect</span>
           <h2>Chat With MNIT Alumni</h2>
           <p>Only verified and registered MNIT alumni appear here. Graduating students can request transition while keeping all chats.</p>
         </div>

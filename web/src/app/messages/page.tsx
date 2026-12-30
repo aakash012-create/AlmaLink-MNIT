@@ -76,20 +76,39 @@ function ChatsContent() {
   const loadConvs = useCallback(async () => {
     if (!user) return;
     try {
-      const [cRes, uRes] = await Promise.all([
-        apiRequest<ConversationItem[] | { results: ConversationItem[] }>("/conversations/"),
-        apiRequest<MemberProfile[] | { results: MemberProfile[] }>("/users/"),
-      ]);
+      const cRes = await apiRequest<ConversationItem[] | { results: ConversationItem[] }>("/conversations/");
       const list = unwrapList(cRes);
       setConvs(list);
-      setMembers(unwrapList(uRes).filter((m) => m.user_id !== user.id));
       setActiveId((prev) => prev || initialChatId || null);
+      try {
+        sessionStorage.setItem(`almalink_convs_${user.id}`, JSON.stringify(list));
+      } catch {}
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load chats.");
     }
   }, [user, initialChatId]);
 
-  useEffect(() => { loadConvs(); }, [loadConvs]);
+  const loadMembers = useCallback(async () => {
+    if (!user) return;
+    try {
+      const uRes = await apiRequest<MemberProfile[] | { results: MemberProfile[] }>("/users/");
+      setMembers(unwrapList(uRes).filter((m) => m.user_id !== user.id));
+    } catch {}
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    // Show cached chat list immediately on open/reopen while refreshing in background.
+    try {
+      const cached = sessionStorage.getItem(`almalink_convs_${user.id}`);
+      if (cached) {
+        const list = JSON.parse(cached) as ConversationItem[];
+        if (Array.isArray(list)) setConvs((prev) => (prev.length ? prev : list));
+      }
+    } catch {}
+    loadConvs();
+    loadMembers();
+  }, [user, loadConvs, loadMembers]);
 
   useEffect(() => {
     setShowGroupInfo(false);
@@ -549,10 +568,10 @@ function ChatsContent() {
                       style={{
                         width: "100%", textAlign: "left", border: 0, cursor: "pointer",
                         padding: "10px", borderRadius: 10, display: "flex", gap: 10, alignItems: "center",
-                        background: active ? "rgba(184,92,67,0.14)" : "transparent",
+                        background: active ? "var(--primary-soft)" : "transparent",
                       }}
                     >
-                      <div className="avatar" style={{ background: broadcast ? "#13223D" : group ? "var(--primary)" : "var(--royal)" }}>
+                      <div className="avatar" style={{ background: broadcast ? "var(--royal)" : group ? "var(--primary)" : "var(--royal)", color: !broadcast && group ? "var(--primary-ink)" : "#FFFFFF" }}>
                         {broadcast ? <Megaphone size={16} /> : group ? <Users size={17} /> : label.slice(0, 2).toUpperCase()}
                       </div>
                       <div style={{ minWidth: 0, flex: 1 }}>
@@ -602,7 +621,7 @@ function ChatsContent() {
               </button>
               {activeConv ? (
                 <div className="row" style={{ gap: 10, minWidth: 0 }}>
-                  <div className="avatar" style={{ background: isBroadcast ? "#13223D" : isGroup ? "var(--primary)" : "var(--royal)" }}>
+                  <div className="avatar" style={{ background: isBroadcast ? "var(--royal)" : isGroup ? "var(--primary)" : "var(--royal)", color: !isBroadcast && isGroup ? "var(--primary-ink)" : "#FFFFFF" }}>
                     {isBroadcast ? <Megaphone size={16} /> : isGroup ? <Users size={17} /> : activeTitle.slice(0, 2).toUpperCase()}
                   </div>
                   <div style={{ minWidth: 0 }}>
@@ -698,7 +717,7 @@ function ChatsContent() {
               display: "flex",
               flexDirection: "column",
               gap: 10,
-              backgroundImage: "linear-gradient(rgba(250,243,234,0.88), rgba(250,243,234,0.92)), url('/assets/01-mobile-app/09-messages-annapurna-courtyard-390x844.svg')",
+              backgroundImage: "linear-gradient(var(--chat-bg-overlay-1), var(--chat-bg-overlay-2)), url('/assets/01-mobile-app/09-messages-annapurna-courtyard-390x844.svg')",
               backgroundSize: "cover",
               backgroundPosition: "center",
             }}
@@ -728,8 +747,8 @@ function ChatsContent() {
                       className="chat-bubble"
                       style={{
                         borderRadius: mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
-                        background: mine ? "var(--primary)" : "#FFFFFF",
-                        color: mine ? "#FFFFFF" : "#1F2937",
+                        background: mine ? "var(--primary)" : "var(--bg-elev)",
+                        color: mine ? "var(--primary-ink)" : "var(--ink)",
                         border: mine ? "none" : "1px solid var(--border)",
                         opacity: deleted ? 0.78 : 1,
                         maxWidth: "82%",
@@ -784,8 +803,8 @@ function ChatsContent() {
                                     gap: 8,
                                     padding: "8px 10px",
                                     borderRadius: 10,
-                                    background: mine ? "rgba(255,255,255,0.16)" : "var(--bg-soft)",
-                                    color: mine ? "#FFFFFF" : "var(--ink)",
+                                    background: mine ? "rgba(0,0,0,0.14)" : "var(--bg-soft)",
+                                    color: mine ? "var(--primary-ink)" : "var(--ink)",
                                     textDecoration: "none",
                                   }}
                                 >
@@ -855,7 +874,7 @@ function ChatsContent() {
           )}
 
           {editingMsg && (
-            <div className="row-between" style={{ padding: "6px 14px", background: "rgba(184,92,67,0.1)", borderTop: "1px solid var(--border)", fontSize: 12 }}>
+            <div className="row-between" style={{ padding: "6px 14px", background: "var(--primary-soft)", borderTop: "1px solid var(--border)", fontSize: 12 }}>
               <strong>Editing message</strong>
               <button type="button" className="icon-btn" onClick={() => { setEditingMsg(null); setDraft(""); }} aria-label="Cancel edit">
                 <X size={13} />
@@ -1019,7 +1038,7 @@ function ChatsContent() {
                       className="row"
                       style={{
                         padding: "7px 8px", borderRadius: 8, cursor: "pointer",
-                        background: checked ? "rgba(184,92,67,0.10)" : "transparent",
+                        background: checked ? "var(--primary-soft)" : "transparent",
                       }}
                     >
                       <input

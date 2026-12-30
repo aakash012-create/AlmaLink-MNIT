@@ -13,7 +13,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -140,6 +140,7 @@ def _is_platform_admin(user) -> bool:
 def ensure_broadcast_conversation() -> Conversation:
     """Ensure the single All MNIT Broadcast channel exists and includes all active registered users."""
     conv = Conversation.objects.filter(is_broadcast=True).first()
+    created = False
     if not conv:
         conv = Conversation.objects.create(
             is_group=True,
@@ -147,6 +148,13 @@ def ensure_broadcast_conversation() -> Conversation:
             name="All MNIT Broadcast",
             is_request=False,
         )
+        created = True
+
+    active_count = User.objects.filter(is_active=True).count()
+    member_count = ConversationMember.objects.filter(conversation=conv).count()
+    if not created and member_count >= active_count:
+        return conv
+
     active_users = User.objects.filter(is_active=True).only("id", "role", "is_superuser")
     existing_ids = set(ConversationMember.objects.filter(conversation=conv).values_list("user_id", flat=True))
     to_create = [
@@ -227,9 +235,16 @@ class ConversationListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         ensure_broadcast_conversation()
+        recent_messages = Prefetch(
+            "messages",
+            queryset=Message.objects.select_related("sender__profile")
+            .prefetch_related("attachments")
+            .order_by("-created_at"),
+            to_attr="prefetched_messages",
+        )
         return (
             Conversation.objects.filter(members__user=self.request.user)
-            .prefetch_related("members__user__profile", "messages__attachments")
+            .prefetch_related("members__user__profile", recent_messages)
             .distinct()
             .order_by("-is_broadcast", "-updated_at")
         )

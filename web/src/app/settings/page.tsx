@@ -120,7 +120,7 @@ export default function SettingsPage() {
 
       <div className="card row-between">
         <div>
-          <strong style={{ color: "#B91C1C" }}>Account Deletion</strong>
+          <strong style={{ color: "var(--danger-ink)" }}>Account Deletion</strong>
           <div className="muted">Soft-deactivates your account and schedules removal.</div>
         </div>
         <button type="button" className="btn btn-sm" onClick={deleteAccount}><Trash2 size={14} /> Delete Account</button>

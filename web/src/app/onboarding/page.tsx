@@ -94,7 +94,7 @@ export default function OnboardingPage() {
           <label className="muted" style={{ fontWeight: 600 }}>Request Verification Badge (optional)</label>
           <input className="input" placeholder="Brief note for moderator review (e.g., batch & branch)" value={verificationNote} onChange={(e) => setVerificationNote(e.target.value)} style={{ marginTop: 4 }} />
         </div>
-        {error && <div className="muted" style={{ color: "#B91C1C", fontWeight: 600 }}>{error}</div>}
+        {error && <div className="muted" style={{ color: "var(--danger-ink)", fontWeight: 600 }}>{error}</div>}
         <button type="submit" disabled={saving} className="btn btn-primary">
           {saving ? "Saving..." : "Save Preferences & Enter Home Feed"}
         </button>

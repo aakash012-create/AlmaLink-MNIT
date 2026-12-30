@@ -48,16 +48,19 @@ class PostSerializer(serializers.ModelSerializer):
         }
 
     def get_comments_count(self, obj: Post) -> int:
-        return obj.comments.filter(is_deleted=False).count()
+        # Uses prefetched `comments` from PostListCreateView instead of issuing 1 SQL COUNT per post.
+        return sum(1 for c in obj.comments.all() if not c.is_deleted)
 
     def get_is_liked(self, obj: Post) -> bool:
         req = self.context.get("request")
         if not req or not req.user.is_authenticated:
             return False
-        return obj.likes.filter(user=req.user).exists()
+        uid = req.user.id
+        return any(lk.user_id == uid for lk in obj.likes.all())
 
     def get_is_bookmarked(self, obj: Post) -> bool:
         req = self.context.get("request")
         if not req or not req.user.is_authenticated:
             return False
-        return obj.bookmarks.filter(user=req.user).exists()
+        uid = req.user.id
+        return any(bm.user_id == uid for bm in obj.bookmarks.all())
