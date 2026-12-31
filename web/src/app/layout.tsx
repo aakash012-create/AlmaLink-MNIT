@@ -17,11 +17,12 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: "/almalink-logo-120.png", sizes: "120x120", type: "image/png" },
+      { url: "/almalink-logo-192.png", sizes: "192x192", type: "image/png" },
       { url: "/almalink-logo-512.png", sizes: "512x512", type: "image/png" },
-      { url: "/icon.svg", type: "image/svg+xml" },
     ],
     apple: [
       { url: "/almalink-logo-120.png", sizes: "120x120", type: "image/png" },
+      { url: "/almalink-logo-192.png", sizes: "192x192", type: "image/png" },
       { url: "/almalink-logo-512.png", sizes: "512x512", type: "image/png" },
     ],
   },

@@ -188,21 +188,13 @@ class _WebAppScreenState extends State<WebAppScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            width: 60,
-                            height: 60,
-                            decoration: BoxDecoration(
-                              color: AlmaLinkTheme.royalIndigo,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            alignment: Alignment.center,
-                            child: const Text(
-                              'A',
-                              style: TextStyle(
-                                color: Color(0xFFFAF3EA),
-                                fontSize: 30,
-                                fontWeight: FontWeight.w800,
-                              ),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Image.asset(
+                              'assets/almalink-logo.png',
+                              width: 60,
+                              height: 60,
+                              fit: BoxFit.cover,
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -263,10 +255,7 @@ class _WebAppScreenState extends State<WebAppScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Container(
-                            width: 68,
-                            height: 68,
                             decoration: BoxDecoration(
-                              color: AlmaLinkTheme.royalIndigo,
                               borderRadius: BorderRadius.circular(18),
                               boxShadow: const [
                                 BoxShadow(
@@ -276,13 +265,13 @@ class _WebAppScreenState extends State<WebAppScreen> {
                                 ),
                               ],
                             ),
-                            alignment: Alignment.center,
-                            child: const Text(
-                              'A',
-                              style: TextStyle(
-                                color: Color(0xFFFAF3EA),
-                                fontSize: 34,
-                                fontWeight: FontWeight.w800,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: Image.asset(
+                                'assets/almalink-logo.png',
+                                width: 68,
+                                height: 68,
+                                fit: BoxFit.cover,
                               ),
                             ),
                           ),

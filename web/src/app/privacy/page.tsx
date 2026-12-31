@@ -10,7 +10,7 @@ export default function PrivacyPolicyPage() {
     <div style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--ink)" }}>
       <header className="topbar">
         <Link href="/" className="brand-link">
-          <span className="brand-icon">A</span>
+          <img src="/almalink-logo-120.png" alt="AlmaLink MNIT" className="brand-icon" />
           <span>AlmaLink MNIT</span>
         </Link>
         <div className="topbar-actions">

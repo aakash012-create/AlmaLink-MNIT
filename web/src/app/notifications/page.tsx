@@ -156,6 +156,11 @@ export default function NotificationsPage() {
             <strong>iPhone / iPad setup:</strong> Tap Safari&apos;s <strong>Share</strong> button → <strong>Add to Home Screen</strong>, open AlmaLink from your Home Screen icon, then tap <strong>Enable</strong> here to get iOS notifications.
           </div>
         )}
+        {!needsIosInstall && perm === "unsupported" && (
+          <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 10, background: "var(--warning-soft)", color: "var(--warning-ink)", fontSize: 12 }}>
+            If you are inside the <strong>AlmaLink Android app</strong>, install the latest updated APK to turn on phone notifications (or open AlmaLink in Chrome on your phone).
+          </div>
+        )}
       </div>
 
       <div className="card">

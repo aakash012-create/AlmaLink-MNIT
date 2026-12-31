@@ -181,7 +181,7 @@ export function LandingClient({ initialModal = null }: { initialModal?: "login" 
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
       <header className="topbar">
         <Link href="/" className="brand-link">
-          <span className="brand-icon">A</span>
+          <img src="/almalink-logo-120.png" alt="AlmaLink MNIT" className="brand-icon" />
           <span>AlmaLink MNIT</span>
         </Link>
         <div className="topbar-actions">

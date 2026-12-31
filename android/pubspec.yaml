@@ -24,3 +24,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/01-mobile-app/
+    - assets/almalink-logo.png

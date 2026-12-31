@@ -237,7 +237,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
     <>
       <header className="topbar">
         <Link href={user ? "/messages" : "/"} className="brand-link">
-          <span className="brand-icon">A</span>
+          <img src="/almalink-logo-120.png" alt="AlmaLink MNIT" className="brand-icon" />
           <span>AlmaLink MNIT</span>
         </Link>
 

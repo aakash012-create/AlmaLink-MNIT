@@ -8,7 +8,7 @@ export default function LandingPage() {
       <RedirectIfAuthenticated />
       <header className="topbar">
         <Link href="/" className="brand-link">
-          <span className="brand-icon">A</span>
+          <img src="/almalink-logo-120.png" alt="AlmaLink MNIT" className="brand-icon" />
           <span>AlmaLink MNIT</span>
         </Link>
         <div className="topbar-actions">
