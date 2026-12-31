@@ -1,4 +1,4 @@
-/* Minimal Service Worker for AlmaLink MNIT (iOS 16.4+ PWA & Android/Desktop Web Push).
+/* Minimal Service Worker for LinkUp MNIT (iOS 16.4+ PWA & Android/Desktop Web Push).
  * Deliberately does NOT cache API or HTML pages so auth/data always stays fresh.
  */
 
@@ -15,9 +15,9 @@ self.addEventListener("push", (event) => {
   try {
     payload = event.data ? event.data.json() : {};
   } catch {
-    payload = { title: "AlmaLink MNIT", body: event.data ? event.data.text() : "" };
+    payload = { title: "LinkUp MNIT", body: event.data ? event.data.text() : "" };
   }
-  const title = payload.title || "AlmaLink MNIT";
+  const title = payload.title || "LinkUp MNIT";
   const body = payload.body || "You have a new campus update.";
   const rawPath = typeof payload.open_path === "string" ? payload.open_path : "/messages";
   const safePath = rawPath.startsWith("/") && !rawPath.startsWith("//") ? rawPath : "/messages";

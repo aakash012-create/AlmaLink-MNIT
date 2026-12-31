@@ -1,4 +1,4 @@
-# almalink_mnit
+# LinkUp MNIT Android App
 
 A new Flutter project.
 

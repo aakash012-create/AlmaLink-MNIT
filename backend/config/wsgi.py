@@ -1,4 +1,4 @@
-"""WSGI config for AlmaLink MNIT."""
+"""WSGI config for LinkUp MNIT."""
 import os
 from django.core.wsgi import get_wsgi_application
 

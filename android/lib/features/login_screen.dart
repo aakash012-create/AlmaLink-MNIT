@@ -288,7 +288,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         Text(
                           _verifyOtpStep
                               ? 'Verify Email (6-Digit OTP)'
-                              : (_isRegister ? 'Join AlmaLink MNIT' : 'Sign in to AlmaLink MNIT'),
+                              : (_isRegister ? 'Join LinkUp MNIT' : 'Sign in to LinkUp MNIT'),
                           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 6),

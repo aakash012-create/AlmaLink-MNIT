@@ -1,15 +1,15 @@
-# AlmaLink MNIT
+# LinkUp MNIT
 
 > **One Campus. All Generations. One Network.**  
 > *Connect • Learn • Collaborate • Grow*
 
-An **independent, student-built digital community** connecting MNIT Jaipur current students, postgraduate scholars, and verified alumni — built according to the **AlmaLink MNIT Product Blueprint (v1.0)** with **zero demo data**: all web and Android screens read and write directly against the live Django REST & WebSocket API.
+An **independent, student-built digital community** connecting MNIT Jaipur current students, postgraduate scholars, and verified alumni — built according to the **LinkUp MNIT Product Blueprint (v1.0)** with **zero demo data**: all web and Android screens read and write directly against the live Django REST & WebSocket API.
 
 *(Notice: Independent student-built concept. Not officially affiliated with or endorsed by MNIT Jaipur without written authorization.)*
 
 ## Repository Layout
 ```
-AlmaLink MNIT/
+LinkUp MNIT/
 ├── backend/       # Django 5.2 + DRF + SimpleJWT + Channels WebSocket + OpenAPI
 ├── web/           # Next.js 15 + TypeScript responsive web app (17 live routes)
 ├── android/       # Flutter Android client (Splash, Login, live Bottom Nav shell)

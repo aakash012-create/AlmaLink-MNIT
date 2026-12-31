@@ -143,15 +143,15 @@ def _send_email_message(to_email: str, subject: str, message: str, *, fail_silen
 def _issue_and_send_otp(user: User, purpose: str, *, fail_silently: bool = True) -> EmailVerificationCode:
     otp = EmailVerificationCode.issue(user, purpose)
     if purpose == EmailVerificationCode.Purpose.PASSWORD_RESET:
-        subject = "AlmaLink MNIT password reset code"
+        subject = "LinkUp MNIT password reset code"
         message = (
-            f"Your AlmaLink MNIT 6-digit password reset code is: {otp.code}\n\n"
+            f"Your LinkUp MNIT 6-digit password reset code is: {otp.code}\n\n"
             "This code expires in 15 minutes. If you did not request it, ignore this email."
         )
     else:
-        subject = "Verify your AlmaLink MNIT email"
+        subject = "Verify your LinkUp MNIT email"
         message = (
-            f"Your AlmaLink MNIT 6-digit verification OTP is: {otp.code}\n\n"
+            f"Your LinkUp MNIT 6-digit verification OTP is: {otp.code}\n\n"
             "This code expires in 15 minutes. Enter it in the app to verify your email address."
         )
     _send_email_message(user.email, subject, message, fail_silently=fail_silently)
@@ -246,8 +246,8 @@ class RegisterView(APIView):
         if otp:
             _send_email_message(
                 user.email,
-                "Verify your AlmaLink MNIT email",
-                f"Your AlmaLink MNIT 6-digit verification OTP is: {otp.code}\n\nThis code expires in 15 minutes.",
+                "Verify your LinkUp MNIT email",
+                f"Your LinkUp MNIT 6-digit verification OTP is: {otp.code}\n\nThis code expires in 15 minutes.",
                 fail_silently=True,
             )
 
@@ -504,7 +504,7 @@ class VerifyEmailView(APIView):
         if requires_owner_approval and not college:
             _send_email_message(
                 user.email,
-                "AlmaLink MNIT email verified — awaiting owner approval",
+                "LinkUp MNIT email verified — awaiting owner approval",
                 (
                     "Your email address has been verified via OTP. "
                     "Your non-college access request is now waiting for approval from the app owner. "
@@ -649,12 +649,12 @@ class OwnerApprovalDecisionView(APIView):
         _send_email_message(
             target.email,
             (
-                "Your AlmaLink MNIT account is approved"
+                "Your LinkUp MNIT account is approved"
                 if decision == "approve"
-                else "Update on your AlmaLink MNIT access request"
+                else "Update on your LinkUp MNIT access request"
             ),
             (
-                "The app owner has approved your account. You can now sign in to AlmaLink MNIT."
+                "The app owner has approved your account. You can now sign in to LinkUp MNIT."
                 if decision == "approve"
                 else "Your non-college email access request was not approved by the app owner."
                 + (f" Note: {note}" if note else "")

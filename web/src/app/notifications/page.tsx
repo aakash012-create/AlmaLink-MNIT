@@ -61,7 +61,7 @@ export default function NotificationsPage() {
     if (result === "granted") {
       setStatusNote("Phone notifications enabled! Tap Send Test to try it.");
     } else if (result === "denied") {
-      setError("Notifications are blocked in your phone/browser settings. Allow them for AlmaLink MNIT to receive alerts.");
+      setError("Notifications are blocked in your phone/browser settings. Allow them for LinkUp MNIT to receive alerts.");
     } else if (result === "unsupported") {
       setError("Your browser does not support system notifications.");
     } else {
@@ -72,7 +72,7 @@ export default function NotificationsPage() {
   function sendTest() {
     setError("");
     const ok = showPhoneNotification(
-      "AlmaLink MNIT",
+      "LinkUp MNIT",
       "Phone notifications are working! You will get alerts for new messages & broadcasts.",
       "/messages"
     );
@@ -131,7 +131,7 @@ export default function NotificationsPage() {
               <div className="muted" style={{ fontSize: 12 }}>
                 {isNative
                   ? "Get Android status-bar alerts with sound for new DMs, groups, voice notes, and broadcasts."
-                  : "Get phone & browser alerts for new DMs, groups, voice notes, and broadcasts while AlmaLink is open."}
+                  : "Get phone & browser alerts for new DMs, groups, voice notes, and broadcasts while LinkUp is open."}
               </div>
             </div>
           </div>
@@ -153,12 +153,12 @@ export default function NotificationsPage() {
         )}
         {needsIosInstall && (
           <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 10, background: "var(--info-soft)", color: "var(--info-ink)", fontSize: 12 }}>
-            <strong>iPhone / iPad setup:</strong> Tap Safari&apos;s <strong>Share</strong> button → <strong>Add to Home Screen</strong>, open AlmaLink from your Home Screen icon, then tap <strong>Enable</strong> here to get iOS notifications.
+            <strong>iPhone / iPad setup:</strong> Tap Safari&apos;s <strong>Share</strong> button → <strong>Add to Home Screen</strong>, open LinkUp from your Home Screen icon, then tap <strong>Enable</strong> here to get iOS notifications.
           </div>
         )}
         {!needsIosInstall && perm === "unsupported" && (
           <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 10, background: "var(--warning-soft)", color: "var(--warning-ink)", fontSize: 12 }}>
-            If you are inside the <strong>AlmaLink Android app</strong>, install the latest updated APK to turn on phone notifications (or open AlmaLink in Chrome on your phone).
+            If you are inside the <strong>LinkUp Android app</strong>, install the latest updated APK to turn on phone notifications (or open LinkUp in Chrome on your phone).
           </div>
         )}
       </div>

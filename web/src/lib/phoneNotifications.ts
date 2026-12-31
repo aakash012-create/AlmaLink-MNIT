@@ -86,7 +86,7 @@ export async function requestPhoneNotificationPermission(): Promise<PhoneNotifPe
 export function showPhoneNotification(title: string, body: string, path = "/messages"): boolean {
   if (typeof window === "undefined") return false;
   const safePath = path.startsWith("/") && !path.startsWith("//") ? path : "/messages";
-  const cleanTitle = (title || "AlmaLink MNIT").slice(0, 120);
+  const cleanTitle = (title || "LinkUp MNIT").slice(0, 120);
   const cleanBody = (body || "").slice(0, 240);
 
   if (isNativeAndroidNotifications()) {

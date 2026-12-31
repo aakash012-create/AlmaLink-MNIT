@@ -299,3 +299,38 @@ class GroupChatTests(APITestCase):
         self.client.force_authenticate(user=self.m2)
         self.assertEqual(self.client.post(f"/api/v1/conversations/{gid}/leave/").status_code, status.HTTP_200_OK)
         self.assertEqual(self.client.get(f"/api/v1/conversations/{gid}/messages/").status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_80_message_limit_applies_only_to_dms_not_groups_or_broadcast(self):
+        from apps.messaging.models import Conversation, Message
+        from apps.messaging.views import ensure_broadcast_conversation
+
+        self.client.force_authenticate(user=self.creator)
+        dm = self.client.post("/api/v1/conversations/", {"recipient_id": str(self.m1.id)}, format="json")
+        dm_id = dm.data["id"]
+        grp = self.client.post("/api/v1/conversations/", {
+            "is_group": True,
+            "name": "Full History Group",
+            "member_ids": [str(self.m1.id)],
+        }, format="json")
+        grp_id = grp.data["id"]
+        bc = ensure_broadcast_conversation()
+
+        for conv in (Conversation.objects.get(pk=dm_id), Conversation.objects.get(pk=grp_id), bc):
+            Message.objects.bulk_create([
+                Message(conversation=conv, sender=self.creator, body=f"msg-{i}")
+                for i in range(85)
+            ])
+
+        dm_msgs = self.client.get(f"/api/v1/conversations/{dm_id}/messages/")
+        self.assertEqual(dm_msgs.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(dm_msgs.data), 80)
+        self.assertEqual(dm_msgs.data[0]["body"], "msg-5")
+        self.assertEqual(dm_msgs.data[-1]["body"], "msg-84")
+
+        grp_msgs = self.client.get(f"/api/v1/conversations/{grp_id}/messages/")
+        self.assertEqual(grp_msgs.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(grp_msgs.data), 85)
+
+        bc_msgs = self.client.get(f"/api/v1/conversations/{bc.id}/messages/")
+        self.assertEqual(bc_msgs.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(bc_msgs.data), 85)

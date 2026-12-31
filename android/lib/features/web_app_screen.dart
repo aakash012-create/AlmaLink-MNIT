@@ -68,7 +68,7 @@ class _WebAppScreenState extends State<WebAppScreen> {
         setState(() {
           _initialLoadDone = true;
           _errorMessage = (args?['message'] as String?) ??
-              'Could not reach AlmaLink MNIT. Check your internet connection.';
+              'Could not reach LinkUp MNIT. Check your internet connection.';
         });
         break;
       case 'onGoogleSignInRequested':
@@ -277,7 +277,7 @@ class _WebAppScreenState extends State<WebAppScreen> {
                           ),
                           const SizedBox(height: 16),
                           const Text(
-                            'AlmaLink MNIT',
+                            'LinkUp MNIT',
                             style: TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w800,

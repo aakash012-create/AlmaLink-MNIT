@@ -1,8 +1,8 @@
 import Link from "next/link";
 
 export const metadata = {
-  title: "Privacy Policy — AlmaLink MNIT",
-  description: "Privacy Policy for AlmaLink MNIT, an independent student-built community network.",
+  title: "Privacy Policy — LinkUp MNIT",
+  description: "Privacy Policy for LinkUp MNIT, an independent student-built community network.",
 };
 
 export default function PrivacyPolicyPage() {
@@ -10,8 +10,8 @@ export default function PrivacyPolicyPage() {
     <div style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--ink)" }}>
       <header className="topbar">
         <Link href="/" className="brand-link">
-          <img src="/almalink-logo-120.png" alt="AlmaLink MNIT" className="brand-icon" />
-          <span>AlmaLink MNIT</span>
+          <img src="/almalink-logo-120.png" alt="LinkUp MNIT" className="brand-icon" />
+          <span>LinkUp MNIT</span>
         </Link>
         <div className="topbar-actions">
           <Link href="/terms" className="btn btn-sm">Terms</Link>
@@ -24,7 +24,7 @@ export default function PrivacyPolicyPage() {
           <span className="pill">Legal · Last Updated: December 2026</span>
           <h1 style={{ margin: "12px 0 6px" }}>Privacy Policy</h1>
           <p className="muted" style={{ marginTop: 0 }}>
-            <strong>AlmaLink MNIT</strong> is an independent student-built digital community for MNIT Jaipur students and alumni. It is not officially affiliated with or endorsed by MNIT Jaipur without written authorization.
+            <strong>LinkUp MNIT</strong> is an independent student-built digital community for MNIT Jaipur students and alumni. It is not officially affiliated with or endorsed by MNIT Jaipur without written authorization.
           </p>
 
           <div className="divider" />
@@ -46,7 +46,7 @@ export default function PrivacyPolicyPage() {
 
           <h3>3. Storage &amp; Service Providers</h3>
           <p>
-            AlmaLink MNIT uses Vercel (web hosting), Render (API hosting), Neon PostgreSQL (database), Cloudinary (media storage when configured), and Google OAuth / Gmail API (sign-in and OTP emails). We do <strong>not</strong> sell your personal data to third parties.
+            LinkUp MNIT uses Vercel (web hosting), Render (API hosting), Neon PostgreSQL (database), Cloudinary (media storage when configured), and Google OAuth / Gmail API (sign-in and OTP emails). We do <strong>not</strong> sell your personal data to third parties.
           </p>
 
           <h3>4. Your Controls &amp; Account Deletion</h3>

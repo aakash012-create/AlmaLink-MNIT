@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// AlmaLink MNIT color tokens — default warm Rajasthan palette
+/// LinkUp MNIT color tokens — default warm Rajasthan palette
 /// with optional dark royal indigo theme matching the approved design kit.
 class AlmaLinkTheme {
   static const Color terracotta = Color(0xFFB85C43);

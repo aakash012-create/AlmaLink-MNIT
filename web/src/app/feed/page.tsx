@@ -12,6 +12,7 @@ import { useAuth } from "@/components/AuthContext";
 import { CreateMediaModal } from "@/components/CreateMediaModal";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { AdItem, ConversationItem, FeedPost } from "@/lib/types";
+import { optimizeImageUrl, optimizeVideoUrl } from "@/lib/mediaUrl";
 import { apiRequest, unwrapList } from "@/services/api";
 
 interface PostComment {
@@ -102,7 +103,7 @@ function FeedPostCard({
         <div key={m.id} className="ig-media-wrap" onClick={handleMediaTap}>
           {m.media_type === "video" ? (
             <video
-              src={m.playback_url}
+              src={optimizeVideoUrl(m.playback_url)}
               controls
               playsInline
               preload="metadata"
@@ -110,7 +111,7 @@ function FeedPostCard({
             />
           ) : (
             <img
-              src={m.playback_url}
+              src={optimizeImageUrl(m.playback_url)}
               alt={post.title || post.body || "Campus post"}
               className="ig-media-item"
               loading="lazy"
@@ -226,7 +227,21 @@ export default function FeedPage() {
 
   const loadPosts = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
+    const cacheKey = `almalink_feed_${user.id}_${filter}`;
+    let hadCache = false;
+    try {
+      const raw = sessionStorage.getItem(cacheKey);
+      if (raw) {
+        const cached = JSON.parse(raw) as { posts: FeedPost[]; ads: AdItem[] };
+        if (Array.isArray(cached.posts) && cached.posts.length > 0) {
+          setPosts(cached.posts);
+          setAds(Array.isArray(cached.ads) ? cached.ads : []);
+          setLoading(false);
+          hadCache = true;
+        }
+      }
+    } catch {}
+    if (!hadCache) setLoading(true);
     setError("");
     try {
       const qs = filter === "saved" ? "?bookmarked=true" : filter !== "all" ? `?post_type=${filter}` : "";
@@ -234,10 +249,13 @@ export default function FeedPage() {
         apiRequest<FeedPost[] | { results: FeedPost[] }>(`/posts/${qs}`),
         apiRequest<AdItem[]>("/ads/?placement=feed_inline").catch(() => []),
       ]);
-      setPosts(unwrapList(data));
-      setAds(Array.isArray(adList) ? adList : []);
+      const nextPosts = unwrapList(data);
+      const nextAds = Array.isArray(adList) ? adList : [];
+      setPosts(nextPosts);
+      setAds(nextAds);
+      try { sessionStorage.setItem(cacheKey, JSON.stringify({ posts: nextPosts, ads: nextAds })); } catch {}
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load feed.");
+      if (!hadCache) setError(err instanceof Error ? err.message : "Failed to load feed.");
     } finally {
       setLoading(false);
     }
@@ -246,10 +264,22 @@ export default function FeedPage() {
   useEffect(() => { loadPosts(); }, [loadPosts]);
 
   async function toggleLike(id: string) {
+    // Optimistic heart toggle for instant feedback (reverted if request fails)
+    const prevPost = posts.find((p) => p.id === id);
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === id
+          ? { ...p, is_liked: !p.is_liked, likes_count: Math.max(0, p.likes_count + (p.is_liked ? -1 : 1)) }
+          : p
+      )
+    );
     try {
       const res = await apiRequest<{ liked: boolean; likes_count: number }>(`/posts/${id}/like/`, { method: "POST" });
       setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, is_liked: res.liked, likes_count: res.likes_count } : p)));
     } catch (err) {
+      if (prevPost) {
+        setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, is_liked: prevPost.is_liked, likes_count: prevPost.likes_count } : p)));
+      }
       setError(err instanceof Error ? err.message : "Could not update like.");
     }
   }
@@ -330,7 +360,7 @@ export default function FeedPage() {
         <img className="bg-art" src="/assets/01-mobile-app/04-core-home-feed-vltc-390x844.svg" alt="MNIT VLTC" />
         <div className="overlay-content">
           <span className="pill">Core Feed · VLTC</span>
-          <h2>AlmaLink MNIT Campus Feed</h2>
+          <h2>LinkUp MNIT Campus Feed</h2>
           <p>Share campus photos, updates, and message students & alumni directly.</p>
         </div>
       </div>

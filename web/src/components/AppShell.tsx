@@ -125,7 +125,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
               n.event_type === "broadcast_message";
             if (isChat && onMessagesVisible) continue;
             showPhoneNotification(
-              n.title || "AlmaLink MNIT",
+              n.title || "LinkUp MNIT",
               n.body || "You have a new update.",
               isChat ? "/messages" : "/notifications"
             );
@@ -156,8 +156,9 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
     window.addEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
     document.addEventListener("visibilitychange", onVisibility);
 
-    // Light poll for real-time phone/browser popups while app or tab stays running.
+    // Light poll for real-time phone/browser popups while tab/app is visible.
     const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
       void fetchNotifications(true);
     }, 20_000);
 
@@ -237,8 +238,8 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
     <>
       <header className="topbar">
         <Link href={user ? "/messages" : "/"} className="brand-link">
-          <img src="/almalink-logo-120.png" alt="AlmaLink MNIT" className="brand-icon" />
-          <span>AlmaLink MNIT</span>
+          <img src="/almalink-logo-120.png" alt="LinkUp MNIT" className="brand-icon" />
+          <span>LinkUp MNIT</span>
         </Link>
 
         <form onSubmit={onSearch} className="search-box" role="search">
@@ -321,7 +322,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
           <div className="sidebar-art">
             <img src="/assets/01-mobile-app/14-footer-original-skyline-390x170.svg" alt="Original Rajasthan heritage skyline" />
             <div className="sidebar-note">
-              <strong>AlmaLink MNIT</strong><br />
+              <strong>LinkUp MNIT</strong><br />
               Independent student-built concept · Not an official MNIT site.
             </div>
           </div>
@@ -331,7 +332,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
           {requireAuth && !loading && !user ? (
             <div className="card" style={{ textAlign: "center", padding: "44px 24px" }}>
               <span className="pill">Authentication Required</span>
-              <h2 style={{ margin: "12px 0 6px" }}>Sign in to AlmaLink MNIT</h2>
+              <h2 style={{ margin: "12px 0 6px" }}>Sign in to LinkUp MNIT</h2>
               <p className="muted" style={{ maxWidth: 440, margin: "0 auto 18px" }}>
                 Chat with MNIT Jaipur students and alumni, watch campus reels, and share updates. Sign in with your college email or request owner approval.
               </p>

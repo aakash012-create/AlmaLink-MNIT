@@ -5,7 +5,7 @@ import '../core/theme.dart';
 import '../services/api_service.dart';
 import 'chat_screen.dart';
 
-/// Chat-first WhatsApp-style Android shell for AlmaLink MNIT:
+/// Chat-first WhatsApp-style Android shell for LinkUp MNIT:
 /// Tabs: Chats, Reels, Alumni, Students, Feed — plus Sponsored Ads & Owner OTP tool.
 class HomeShell extends StatefulWidget {
   final VoidCallback onSignedOut;

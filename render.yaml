@@ -1,4 +1,4 @@
-# Render Blueprint for AlmaLink MNIT Backend + PostgreSQL + Redis (optional)
+# Render Blueprint for LinkUp MNIT Backend + PostgreSQL + Redis (optional)
 services:
   - type: web
     name: almalink-mnit-api

@@ -1,6 +1,6 @@
-"""Django settings for AlmaLink MNIT modular monolith backend.
+"""Django settings for LinkUp MNIT modular monolith backend.
 
-Follows the AlmaLink MNIT Product Blueprint (v1.0):
+Follows the LinkUp MNIT Product Blueprint (v1.0):
 - Environment-separated configuration (no hardcoded production secrets)
 - PostgreSQL-ready via DATABASE_URL (SQLite dev fallback for zero-setup local runs)
 - Argon2 password hashing, short-lived JWT access + rotating blacklisted refresh tokens
@@ -45,7 +45,7 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
     "drf_spectacular",
     "channels",
-    # AlmaLink MNIT domain apps (Blueprint Page 6 boundaries)
+    # LinkUp MNIT domain apps (Blueprint Page 6 boundaries)
     "apps.accounts",
     "apps.verification",
     "apps.profiles",
@@ -72,6 +72,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
+    "django.middleware.gzip.GZipMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -170,7 +171,7 @@ SIMPLE_JWT = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "AlmaLink MNIT API",
+    "TITLE": "LinkUp MNIT API",
     "DESCRIPTION": (
         "Independent student-built digital network API for MNIT Jaipur students, "
         "postgraduate scholars, and verified alumni. Not an official institute system."

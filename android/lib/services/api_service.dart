@@ -16,7 +16,7 @@ class RegisterResult {
   });
 }
 
-/// Live REST API client for AlmaLink MNIT (/api/v1/) with secure JWT storage & refresh rotation.
+/// Live REST API client for LinkUp MNIT (/api/v1/) with secure JWT storage & refresh rotation.
 class ApiService {
   static const Duration _timeout = Duration(seconds: 10);
   static const String _apiBaseUrlKey = 'api_base_url';

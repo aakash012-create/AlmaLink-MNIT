@@ -14,7 +14,7 @@ class AlmaLinkMnitApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'AlmaLink MNIT',
+      title: 'LinkUp MNIT',
       debugShowCheckedModeBanner: false,
       theme: AlmaLinkTheme.light(),
       darkTheme: AlmaLinkTheme.dark(),

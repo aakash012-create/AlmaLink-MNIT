@@ -42,7 +42,7 @@ class SplashScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    'AlmaLink MNIT',
+                    'LinkUp MNIT',
                     style: TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w800,

@@ -64,7 +64,7 @@ export default function SettingsPage() {
   }
 
   async function deleteAccount() {
-    if (!window.confirm("Deactivate and schedule deletion of your AlmaLink MNIT account?")) return;
+    if (!window.confirm("Deactivate and schedule deletion of your LinkUp MNIT account?")) return;
     try {
       await apiRequest("/auth/me/", { method: "DELETE" });
       await signOut();
@@ -91,7 +91,7 @@ export default function SettingsPage() {
           <strong>Privacy Controls</strong>
         </div>
         <select className="select" value={visibility} onChange={(e) => setVisibility(e.target.value as "public" | "connections" | "private")}>
-          <option value="public">Visible to verified AlmaLink MNIT members</option>
+          <option value="public">Visible to verified LinkUp MNIT members</option>
           <option value="connections">Connections only</option>
           <option value="private">Private (hidden from directory)</option>
         </select>

@@ -5,6 +5,7 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 
 from apps.notifications.models import Notification
+from apps.notifications.push import send_push_to_users
 from .models import Conversation, ConversationMember, Message
 
 
@@ -101,6 +102,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     Notification(recipient_id=rid, event_type=event_type, title=title[:140], body=body[:260])
                     for rid in recipient_ids
                 ])
+                send_push_to_users(
+                    recipient_ids,
+                    title=title[:140],
+                    body=body[:260],
+                    data={"open_path": "/messages", "event_type": event_type},
+                )
         except Exception:
             pass
 
@@ -119,7 +126,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 r_kind = first_att.kind if first_att else None
                 r_body = reply_target.body.strip()[:120]
                 if not r_body and first_att:
-                    r_body = {"image": "Photo", "video": "Video"}.get(
+                    r_body = {"image": "Photo", "video": "Video", "audio": "Voice message"}.get(
                         first_att.kind, first_att.file_name or "File"
                     )
             reply_preview = {

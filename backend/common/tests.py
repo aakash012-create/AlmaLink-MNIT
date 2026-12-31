@@ -159,3 +159,22 @@ class TieredStorageOverflowTests(SimpleTestCase):
 
         self.assertIsNone(url)
         mock_open.assert_not_called()
+
+
+class CachingAndGzipTests(SimpleTestCase):
+    def test_versioned_cache_key_bumps_cleanly(self):
+        from django.conf import settings
+        from django.core.cache import cache
+        from django.test import RequestFactory
+        from common.caching import bump_cache_version, make_query_cache_key
+
+        self.assertIn("django.middleware.gzip.GZipMiddleware", settings.MIDDLEWARE)
+        cache.clear()
+        rf = RequestFactory()
+        req = rf.get("/api/v1/ads/?placement=feed_inline")
+        k1 = make_query_cache_key("ads", req)
+        k2 = make_query_cache_key("ads", req)
+        self.assertEqual(k1, k2)
+        bump_cache_version("ads")
+        k3 = make_query_cache_key("ads", req)
+        self.assertNotEqual(k1, k3)

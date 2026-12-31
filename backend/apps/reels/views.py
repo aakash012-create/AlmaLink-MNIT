@@ -111,11 +111,13 @@ class ReelStreamView(APIView):
                     resp["Content-Range"] = f"bytes {start}-{end}/{file_size}"
                     resp["Content-Length"] = str(length)
                     resp["Accept-Ranges"] = "bytes"
+                    resp["Cache-Control"] = "public, max-age=86400"
                     return resp
 
         resp = FileResponse(open(path, "rb"), content_type=content_type)
         resp["Content-Length"] = str(file_size)
         resp["Accept-Ranges"] = "bytes"
+        resp["Cache-Control"] = "public, max-age=86400"
         return resp
 
 

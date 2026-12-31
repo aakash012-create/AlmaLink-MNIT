@@ -132,7 +132,7 @@ export default function RegisterPage() {
             ? "Owner Approval Pending"
             : `Step ${step === "register" ? "1" : "2"} of 2 · @mnit.ac.in Access`}
         </span>
-        <h1 style={{ margin: "10px 0 4px", fontSize: 23 }}>Join AlmaLink MNIT</h1>
+        <h1 style={{ margin: "10px 0 4px", fontSize: 23 }}>Join LinkUp MNIT</h1>
         <p className="muted" style={{ margin: "0 0 16px" }}>
           Use your <strong>@mnit.ac.in</strong> email (or college Google account) for instant access. Non-college emails require approval from the app owner.
         </p>

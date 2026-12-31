@@ -269,11 +269,15 @@ class ConversationMessagesView(APIView):
         conv, err = self._check_member(conversation_id, request.user)
         if err:
             return err
-        msgs = (
-            conv.messages.select_related("sender__profile", "reply_to__sender__profile")
-            .prefetch_related("attachments", "reply_to__attachments")
-            .all()
+        base_qs = conv.messages.select_related("sender__profile", "reply_to__sender__profile").prefetch_related(
+            "attachments", "reply_to__attachments"
         )
+        # Keep latest 80 messages on 1-to-1 DMs for fast loading; return full history for groups & All broadcast.
+        if not conv.is_group and not conv.is_broadcast and request.query_params.get("all") != "1":
+            recent_desc = list(base_qs.order_by("-created_at")[:80])
+            msgs = list(reversed(recent_desc))
+        else:
+            msgs = base_qs.all()
         return Response(MessageSerializer(msgs, many=True, context={"request": request}).data)
 
     def post(self, request, conversation_id):
@@ -466,11 +470,13 @@ class ChatAttachmentStreamView(APIView):
                     resp["Content-Range"] = f"bytes {start}-{end}/{file_size}"
                     resp["Content-Length"] = str(length)
                     resp["Accept-Ranges"] = "bytes"
+                    resp["Cache-Control"] = "public, max-age=86400"
                     return resp
 
         resp = FileResponse(open(path, "rb"), content_type=content_type)
         resp["Content-Length"] = str(file_size)
         resp["Accept-Ranges"] = "bytes"
+        resp["Cache-Control"] = "public, max-age=86400"
         if att.kind == "file":
             safe_name = os.path.basename(att.file_name or "download").replace('"', "")
             resp["Content-Disposition"] = f'attachment; filename="{safe_name}"'

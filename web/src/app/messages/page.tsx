@@ -11,6 +11,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { ChatMessage, ConversationItem, MemberProfile } from "@/lib/types";
+import { optimizeImageUrl, optimizeVideoUrl } from "@/lib/mediaUrl";
 import { apiRequest, unwrapList, wsChatUrl } from "@/services/api";
 
 function formatBytes(bytes: number): string {
@@ -284,8 +285,25 @@ function ChatsContent() {
     cancelVoiceRecording();
     if (!user || !activeId) { setMessages([]); return; }
     let alive = true;
+    const msgCacheKey = `almalink_msgs_${user.id}_${activeId}`;
+    // Paint cached thread messages immediately when switching chats.
+    try {
+      const cachedMsgs = sessionStorage.getItem(msgCacheKey);
+      if (cachedMsgs) {
+        const parsed = JSON.parse(cachedMsgs) as ChatMessage[];
+        if (Array.isArray(parsed)) setMessages(parsed);
+      } else {
+        setMessages([]);
+      }
+    } catch {
+      setMessages([]);
+    }
     apiRequest<ChatMessage[]>(`/conversations/${activeId}/messages/`)
-      .then((data) => { if (alive) setMessages(data); })
+      .then((data) => {
+        if (!alive) return;
+        setMessages(data);
+        try { sessionStorage.setItem(msgCacheKey, JSON.stringify(data.slice(-120))); } catch {}
+      })
       .catch((err) => { if (alive) setError(err instanceof Error ? err.message : "Could not load messages."); });
 
     try {
@@ -304,7 +322,19 @@ function ChatsContent() {
             loadConvs();
             return;
           }
-          setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === incoming.id)) return prev;
+            // Replace matching optimistic temp bubble cleanly when WebSocket echoes the saved message.
+            const tempIdx = prev.findIndex(
+              (m) => m.id.startsWith("temp-") && m.sender_id === incoming.sender_id && m.body === incoming.body
+            );
+            if (tempIdx !== -1) {
+              const next = [...prev];
+              next[tempIdx] = incoming;
+              return next;
+            }
+            return [...prev, incoming];
+          });
           loadConvs();
         } catch {
           // ignore malformed frame
@@ -327,10 +357,14 @@ function ChatsContent() {
   useEffect(() => {
     if (!user || wsLive) return;
     const timer = setInterval(() => {
+      if (document.visibilityState === "hidden") return;
       loadConvs();
       if (activeId) {
         apiRequest<ChatMessage[]>(`/conversations/${activeId}/messages/`)
-          .then((data) => setMessages(data))
+          .then((data) => {
+            setMessages(data);
+            try { sessionStorage.setItem(`almalink_msgs_${user.id}_${activeId}`, JSON.stringify(data.slice(-120))); } catch {}
+          })
           .catch(() => {});
       }
     }, 5000);
@@ -490,7 +524,28 @@ function ChatsContent() {
 
     if (!draft.trim()) return;
     const text = draft.trim();
-    const replyId = replyingTo?.id || null;
+    const replySnapshot = replyingTo;
+    const replyId = replySnapshot?.id || null;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimistic: ChatMessage = {
+      id: tempId,
+      sender_id: user?.id || "",
+      sender_name: user?.email?.split("@")[0] || "You",
+      body: text,
+      reply_to: replyId,
+      reply_preview: replySnapshot
+        ? {
+            id: replySnapshot.id,
+            sender_name: replySnapshot.sender_name,
+            body: replySnapshot.body || "Attachment",
+            kind: replySnapshot.attachments?.[0]?.kind || null,
+            is_deleted: Boolean(replySnapshot.is_deleted),
+          }
+        : null,
+      attachments: [],
+      created_at: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimistic]);
     setDraft("");
     setReplyingTo(null);
 
@@ -503,9 +558,17 @@ function ChatsContent() {
         method: "POST",
         body: JSON.stringify({ body: text, reply_to: replyId }),
       });
-      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === saved.id)) {
+          return prev.filter((m) => m.id !== tempId);
+        }
+        return prev.map((m) => (m.id === tempId ? saved : m));
+      });
       loadConvs();
     } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setDraft(text);
+      setReplyingTo(replySnapshot);
       setError(err instanceof Error ? err.message : "Could not send message.");
     }
   }
@@ -1047,7 +1110,7 @@ function ChatsContent() {
           >
             {!activeId ? (
               <div className="muted" style={{ margin: "auto", textAlign: "center", maxWidth: 320 }}>
-                <strong style={{ display: "block", marginBottom: 6, color: "var(--ink)", fontSize: 16 }}>Welcome to AlmaLink MNIT Chats</strong>
+                <strong style={{ display: "block", marginBottom: 6, color: "var(--ink)", fontSize: 16 }}>Welcome to LinkUp MNIT Chats</strong>
                 Talk 1-to-1 or create a group with MNIT students and alumni.
               </div>
             ) : messages.length === 0 ? (
@@ -1101,14 +1164,15 @@ function ChatsContent() {
                               {a.kind === "image" ? (
                                 <a href={a.url} target="_blank" rel="noopener noreferrer">
                                   <img
-                                    src={a.url}
+                                    src={optimizeImageUrl(a.url, 800)}
                                     alt={a.file_name || a.kind}
+                                    loading="lazy"
                                     style={{ maxWidth: 240, maxHeight: 280, borderRadius: 10, display: "block", objectFit: "cover" }}
                                   />
                                 </a>
                               ) : a.kind === "video" ? (
                                 <video
-                                  src={a.url}
+                                  src={optimizeVideoUrl(a.url)}
                                   controls
                                   playsInline
                                   preload="metadata"
@@ -1152,8 +1216,9 @@ function ChatsContent() {
                       )}
 
                       <div style={{ fontSize: 10, opacity: 0.75, marginTop: 3, textAlign: "right" }}>
-                        {m.edited_at && !deleted ? "edited · " : ""}
-                        {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        {m.id.startsWith("temp-")
+                          ? "Sending..."
+                          : `${m.edited_at && !deleted ? "edited · " : ""}${new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
                       </div>
                     </div>
 

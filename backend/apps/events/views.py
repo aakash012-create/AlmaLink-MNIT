@@ -1,6 +1,8 @@
+from django.core.cache import cache
 from rest_framework import generics, serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from common.caching import bump_cache_version, make_query_cache_key
 from .models import Event, EventRegistration
 
 
@@ -23,12 +25,24 @@ class EventListCreateView(generics.ListCreateAPIView):
     serializer_class = EventSerializer
     queryset = Event.objects.select_related("organizer__profile").prefetch_related("registrations")
 
+    def list(self, request, *args, **kwargs):
+        cache_key = make_query_cache_key("events", request, per_user=True)
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+        resp = super().list(request, *args, **kwargs)
+        cache.set(cache_key, resp.data, timeout=45)
+        return resp
+
     def perform_create(self, serializer):
         serializer.save(organizer=self.request.user)
+        bump_cache_version("events")
 
 
 class EventRegisterView(APIView):
     def post(self, request, pk):
         ev = Event.objects.get(pk=pk)
         _, created = EventRegistration.objects.get_or_create(event=ev, user=request.user)
+        if created:
+            bump_cache_version("events")
         return Response({"registered": True, "created": created, "registrations_count": ev.registrations.count()}, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)

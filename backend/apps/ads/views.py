@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -6,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.moderation.models import AuditLog
+from common.caching import bump_cache_version, make_query_cache_key
 from common.permissions import IsSuperAdmin
 from .models import AdCampaign
 from .serializers import AdCampaignAdminSerializer, AdCampaignPublicSerializer
@@ -32,6 +34,15 @@ class ActiveAdsListView(generics.ListAPIView):
         placement = (self.request.query_params.get("placement") or "").strip()
         return _active_campaigns_qs(placement)[:10]
 
+    def list(self, request, *args, **kwargs):
+        cache_key = make_query_cache_key("ads", request, per_user=False)
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+        resp = super().list(request, *args, **kwargs)
+        cache.set(cache_key, resp.data, timeout=60)
+        return resp
+
 
 class AdImpressionView(APIView):
     def post(self, request, pk):
@@ -57,6 +68,7 @@ class AdminAdsListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         ad = serializer.save(created_by=self.request.user)
+        bump_cache_version("ads")
         AuditLog.objects.create(
             actor=self.request.user,
             action="ad_campaign_created",
@@ -75,6 +87,7 @@ class AdminAdsDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def perform_update(self, serializer):
         ad = serializer.save()
+        bump_cache_version("ads")
         AuditLog.objects.create(
             actor=self.request.user,
             action="ad_campaign_updated",
@@ -84,6 +97,7 @@ class AdminAdsDetailView(generics.RetrieveUpdateDestroyAPIView):
         )
 
     def perform_destroy(self, instance):
+        bump_cache_version("ads")
         AuditLog.objects.create(
             actor=self.request.user,
             action="ad_campaign_deleted",

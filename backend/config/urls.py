@@ -56,8 +56,13 @@ from apps.verification.views import (
 )
 
 
+admin.site.site_header = "LinkUp MNIT Admin"
+admin.site.site_title = "LinkUp MNIT"
+admin.site.index_title = "LinkUp MNIT Administration"
+
+
 def healthz(_request):
-    return JsonResponse({"status": "ok", "service": "AlmaLink MNIT API", "version": "1.0.0"})
+    return JsonResponse({"status": "ok", "service": "LinkUp MNIT API", "version": "1.0.0"})
 
 
 urlpatterns = [

@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "AlmaLink MNIT",
-    short_name: "AlmaLink",
+    name: "LinkUp MNIT",
+    short_name: "LinkUp",
     description:
       "Independent student-built chat, reels, and community network for MNIT Jaipur students and alumni.",
     id: "/",

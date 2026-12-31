@@ -1,9 +1,11 @@
+from django.core.cache import cache
 from django.db.models import Q
 from rest_framework import generics
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
+from common.caching import bump_cache_version, make_query_cache_key
 from .models import AlumniProfile
 from .serializers import AlumniProfileSerializer
 
@@ -39,6 +41,15 @@ class AlumniDirectoryView(generics.ListAPIView):
             qs = qs.filter(user__profile__graduation_year=int(grad_year))
         return qs
 
+    def list(self, request, *args, **kwargs):
+        cache_key = make_query_cache_key("alumni", request, per_user=False)
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached)
+        resp = super().list(request, *args, **kwargs)
+        cache.set(cache_key, resp.data, timeout=60)
+        return resp
+
 
 class OwnAlumniProfileView(APIView):
     def get(self, request):
@@ -68,4 +79,5 @@ class OwnAlumniProfileView(APIView):
         serializer = AlumniProfileSerializer(obj, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        bump_cache_version("alumni")
         return Response(serializer.data)

@@ -85,7 +85,7 @@ export default function OnboardingPage() {
         <div>
           <label className="muted" style={{ fontWeight: 600 }}>Default Profile Visibility</label>
           <select className="select" value={visibility} onChange={(e) => setVisibility(e.target.value as "public" | "connections" | "private")} style={{ marginTop: 4 }}>
-            <option value="public">Visible to verified AlmaLink MNIT members</option>
+            <option value="public">Visible to verified LinkUp MNIT members</option>
             <option value="connections">Visible to connections only</option>
             <option value="private">Private (only me)</option>
           </select>

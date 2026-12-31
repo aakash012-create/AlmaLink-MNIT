@@ -12,6 +12,7 @@ import { useAuth } from "@/components/AuthContext";
 import { CreateMediaModal, type CreateMode } from "@/components/CreateMediaModal";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { AdItem, ConversationItem, ReelItem } from "@/lib/types";
+import { optimizeVideoUrl } from "@/lib/mediaUrl";
 import { apiRequest, unwrapList } from "@/services/api";
 
 type SlideItem =
@@ -99,7 +100,7 @@ function ReelCard({
       ) : (
         <video
           ref={videoRef}
-          src={reel.playback_url}
+          src={optimizeVideoUrl(reel.playback_url)}
           playsInline
           loop
           muted={muted}
@@ -219,16 +220,33 @@ export default function ReelsPage() {
 
   const loadReels = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
+    const cacheKey = `almalink_reels_${user.id}`;
+    let hadCache = false;
+    try {
+      const raw = sessionStorage.getItem(cacheKey);
+      if (raw) {
+        const cached = JSON.parse(raw) as { reels: ReelItem[]; ads: AdItem[] };
+        if (Array.isArray(cached.reels) && cached.reels.length > 0) {
+          setReels(cached.reels);
+          setAds(Array.isArray(cached.ads) ? cached.ads : []);
+          setLoading(false);
+          hadCache = true;
+        }
+      }
+    } catch {}
+    if (!hadCache) setLoading(true);
     try {
       const [rRes, aRes] = await Promise.all([
         apiRequest<ReelItem[] | { results: ReelItem[] }>("/reels/"),
         apiRequest<AdItem[]>("/ads/?placement=feed_inline").catch(() => []),
       ]);
-      setReels(unwrapList(rRes));
-      setAds(Array.isArray(aRes) ? aRes : []);
+      const nextReels = unwrapList(rRes);
+      const nextAds = Array.isArray(aRes) ? aRes : [];
+      setReels(nextReels);
+      setAds(nextAds);
+      try { sessionStorage.setItem(cacheKey, JSON.stringify({ reels: nextReels, ads: nextAds })); } catch {}
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load reels.");
+      if (!hadCache) setError(err instanceof Error ? err.message : "Could not load reels.");
     } finally {
       setLoading(false);
     }

@@ -146,7 +146,7 @@ class MainActivity : FlutterActivity() {
             "Messages & Broadcasts",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "AlmaLink MNIT chat messages, groups, voice notes, and broadcasts"
+            description = "LinkUp MNIT chat messages, groups, voice notes, and broadcasts"
             enableVibration(true)
         }
         manager.createNotificationChannel(channel)
@@ -195,7 +195,7 @@ class MainActivity : FlutterActivity() {
         val notification = NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_almalink)
             .setColor(0xFFB85C43.toInt())
-            .setContentTitle(title.ifBlank { "AlmaLink MNIT" })
+            .setContentTitle(title.ifBlank { "LinkUp MNIT" })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -619,7 +619,7 @@ private class AlmaLinkWebView(
         fun showNotification(title: String?, body: String?, path: String?) {
             mainHandler.post {
                 if (!isAllowedOrigin(webView.url)) return@post
-                activity.showLocalNotification(title ?: "AlmaLink MNIT", body ?: "", path)
+                activity.showLocalNotification(title ?: "LinkUp MNIT", body ?: "", path)
             }
         }
     }

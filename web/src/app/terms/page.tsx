@@ -1,8 +1,8 @@
 import Link from "next/link";
 
 export const metadata = {
-  title: "Terms of Service — AlmaLink MNIT",
-  description: "Terms of Service and community rules for AlmaLink MNIT.",
+  title: "Terms of Service — LinkUp MNIT",
+  description: "Terms of Service and community rules for LinkUp MNIT.",
 };
 
 export default function TermsOfServicePage() {
@@ -10,8 +10,8 @@ export default function TermsOfServicePage() {
     <div style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--ink)" }}>
       <header className="topbar">
         <Link href="/" className="brand-link">
-          <img src="/almalink-logo-120.png" alt="AlmaLink MNIT" className="brand-icon" />
-          <span>AlmaLink MNIT</span>
+          <img src="/almalink-logo-120.png" alt="LinkUp MNIT" className="brand-icon" />
+          <span>LinkUp MNIT</span>
         </Link>
         <div className="topbar-actions">
           <Link href="/privacy" className="btn btn-sm">Privacy</Link>
@@ -24,7 +24,7 @@ export default function TermsOfServicePage() {
           <span className="pill">Legal · Last Updated: December 2026</span>
           <h1 style={{ margin: "12px 0 6px" }}>Terms of Service</h1>
           <p className="muted" style={{ marginTop: 0 }}>
-            By creating an account or using <strong>AlmaLink MNIT</strong>, you agree to these terms. AlmaLink MNIT is an independent student-built network and not an official MNIT Jaipur institute system.
+            By creating an account or using <strong>LinkUp MNIT</strong>, you agree to these terms. LinkUp MNIT is an independent student-built network and not an official MNIT Jaipur institute system.
           </p>
 
           <div className="divider" />
@@ -49,7 +49,7 @@ export default function TermsOfServicePage() {
 
           <h3>4. Sponsored Content</h3>
           <p>
-            AlmaLink MNIT may display clearly labeled <strong>Sponsored</strong> banners and advertisements. External links open third-party websites outside our control.
+            LinkUp MNIT may display clearly labeled <strong>Sponsored</strong> banners and advertisements. External links open third-party websites outside our control.
           </p>
 
           <h3>5. Account Termination</h3>

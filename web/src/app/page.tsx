@@ -8,8 +8,8 @@ export default function LandingPage() {
       <RedirectIfAuthenticated />
       <header className="topbar">
         <Link href="/" className="brand-link">
-          <img src="/almalink-logo-120.png" alt="AlmaLink MNIT" className="brand-icon" />
-          <span>AlmaLink MNIT</span>
+          <img src="/almalink-logo-120.png" alt="LinkUp MNIT" className="brand-icon" />
+          <span>LinkUp MNIT</span>
         </Link>
         <div className="topbar-actions">
           <Link href="/login" className="btn btn-sm">Sign In</Link>
@@ -20,14 +20,14 @@ export default function LandingPage() {
       <section className="landing-hero" style={{ flex: 1, minHeight: "calc(100vh - 64px)" }}>
         <img
           src="/assets/02-responsive-web/01-web-landing-hero-1440x900.svg"
-          alt="AlmaLink MNIT Jaipur panorama featuring Hawa Mahal, Hostels, Prabha Bhawan, Main Gate, VLTC, and Sports Grounds"
+          alt="LinkUp MNIT Jaipur panorama featuring Hawa Mahal, Hostels, Prabha Bhawan, Main Gate, VLTC, and Sports Grounds"
           className="panorama"
         />
         <div className="inner">
           <span className="pill">Independent Student-Built Network · Jaipur, Rajasthan</span>
           <h1>One Campus. One Network.</h1>
           <p className="lead">
-            <strong>AlmaLink MNIT</strong> connects current students, postgraduate scholars, and verified alumni of MNIT Jaipur.
+            <strong>LinkUp MNIT</strong> connects current students, postgraduate scholars, and verified alumni of MNIT Jaipur.
           </p>
           <div className="row" style={{ justifyContent: "center", flexWrap: "wrap" }}>
             <Link href="/register" className="btn btn-primary">
