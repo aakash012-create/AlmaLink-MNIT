@@ -15,6 +15,7 @@ import {
   isNativeAndroidNotifications,
   registerNotificationServiceWorker,
   showPhoneNotification,
+  syncNativeFcmToken,
 } from "@/lib/phoneNotifications";
 import { apiRequest, unwrapList } from "@/services/api";
 
@@ -141,6 +142,17 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
 
     void registerNotificationServiceWorker();
 
+    // Auto-register Android FCM push token so notifications arrive 24/7 even when the app is closed.
+    const postFcmToken = (token: string) =>
+      apiRequest("/notifications/device-token/", {
+        method: "POST",
+        body: JSON.stringify({ token, platform: "android" }),
+      });
+    void syncNativeFcmToken(user.id, postFcmToken);
+    window.__onAlmaLinkFcmToken = (token: string) => {
+      void syncNativeFcmToken(user.id, postFcmToken, token);
+    };
+
     // Show cached badge instantly while checking live notifications.
     try {
       const raw = sessionStorage.getItem(notifCacheKey);
@@ -166,15 +178,16 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
       void fetchNotifications(true);
     }, isNativeApp ? 8_000 : 10_000);
 
+    const cleanup = () => {
+      alive = false;
+      window.__onAlmaLinkFcmToken = undefined;
+      window.clearInterval(pollTimer);
+      window.removeEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+
     // Only load desktop right-rail widgets when the rail is actually visible (>1120px).
-    if (!showRightRail) {
-      return () => {
-        alive = false;
-        window.clearInterval(pollTimer);
-        window.removeEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
-        document.removeEventListener("visibilitychange", onVisibility);
-      };
-    }
+    if (!showRightRail) return cleanup;
 
     const railCacheKey = `almalink_rail_${user.id}`;
     try {
@@ -187,12 +200,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
           setSuggested(parsed.suggested);
           setEvents(parsed.events);
           setOpps(parsed.opps);
-          return () => {
-            alive = false;
-            window.clearInterval(pollTimer);
-            window.removeEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
-            document.removeEventListener("visibilitychange", onVisibility);
-          };
+          return cleanup;
         }
       }
     } catch {}
@@ -213,12 +221,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
         sessionStorage.setItem(railCacheKey, JSON.stringify({ suggested: nextSuggested, events: nextEvents, opps: nextOpps, ts: Date.now() }));
       } catch {}
     });
-    return () => {
-      alive = false;
-      window.clearInterval(pollTimer);
-      window.removeEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
+    return cleanup;
   }, [user, showRightRail]);
 
   function cycleTheme() {

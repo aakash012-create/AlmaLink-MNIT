@@ -32,7 +32,9 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.google.firebase.messaging.FirebaseMessaging
 import io.flutter.embedding.android.FlutterActivity
+import org.json.JSONObject
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -59,7 +61,24 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        ensureNotificationChannel()
+        LinkUpMessagingService.ensureChannel(this)
+        LinkUpMessagingService.tokenListener = { freshToken ->
+            runOnUiThread {
+                val quoted = JSONObject.quote(freshToken)
+                activeWebView?.evalJs(
+                    "if (window.__onAlmaLinkFcmToken) { window.__onAlmaLinkFcmToken($quoted); }"
+                )
+            }
+        }
+        try {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    LinkUpMessagingService.saveToken(applicationContext, token)
+                }
+            }
+        } catch (_: Exception) {
+            // Firebase unavailable on devices without Google Play Services.
+        }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
         methodChannel = channel
         channel.setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
@@ -137,19 +156,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val existing = manager.getNotificationChannel(NOTIF_CHANNEL_ID)
-        if (existing != null) return
-        val channel = NotificationChannel(
-            NOTIF_CHANNEL_ID,
-            "Messages & Broadcasts",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "LinkUp MNIT chat messages, groups, voice notes, and broadcasts"
-            enableVibration(true)
-        }
-        manager.createNotificationChannel(channel)
+        LinkUpMessagingService.ensureChannel(this)
     }
 
     internal fun hasNotificationPermission(): Boolean {
@@ -331,6 +338,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        LinkUpMessagingService.tokenListener = null
         pendingFileCallback?.onReceiveValue(null)
         pendingFileCallback = null
         pendingAudioPermissionRequest?.deny()
@@ -621,6 +629,22 @@ private class AlmaLinkWebView(
                 if (!isAllowedOrigin(webView.url)) return@post
                 activity.showLocalNotification(title ?: "LinkUp MNIT", body ?: "", path)
             }
+        }
+
+        @JavascriptInterface
+        fun getFcmToken(): String {
+            val cached = LinkUpMessagingService.getSavedToken(activity.applicationContext)
+            if (cached.isNotBlank()) return cached
+            try {
+                FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                    if (!token.isNullOrBlank()) {
+                        LinkUpMessagingService.saveToken(activity.applicationContext, token)
+                    }
+                }
+            } catch (_: Exception) {
+                // ignore if Play Services unavailable
+            }
+            return ""
         }
     }
 

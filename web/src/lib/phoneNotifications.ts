@@ -8,11 +8,13 @@ export interface AlmaLinkNativeBridge {
   hasNotificationPermission?: () => boolean;
   requestNotificationPermission?: () => void;
   showNotification?: (title: string, body: string, path: string) => void;
+  getFcmToken?: () => string;
 }
 
 declare global {
   interface Window {
     AlmaLinkNative?: AlmaLinkNativeBridge;
+    __onAlmaLinkFcmToken?: (token: string) => void;
   }
 }
 
@@ -155,4 +157,24 @@ export function notifyBadgeUpdated(userId?: string) {
     try { sessionStorage.removeItem(`almalink_notif_count_${userId}`); } catch {}
   }
   window.dispatchEvent(new Event(NOTIF_UPDATED_EVENT));
+}
+
+export async function syncNativeFcmToken(
+  userId: string,
+  postToken: (token: string) => Promise<unknown>,
+  explicitToken?: string
+): Promise<void> {
+  if (typeof window === "undefined" || !userId || !isNativeAndroidNotifications()) return;
+  const token = (explicitToken ?? window.AlmaLinkNative?.getFcmToken?.() ?? "").trim();
+  if (!token) return;
+  const key = `almalink_fcm_synced_${userId}`;
+  try {
+    if (localStorage.getItem(key) === token) return;
+  } catch {}
+  try {
+    await postToken(token);
+    try { localStorage.setItem(key, token); } catch {}
+  } catch {
+    // Will retry automatically on next app load or token refresh.
+  }
 }

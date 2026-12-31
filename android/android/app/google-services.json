@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "760477817994",
+    "project_id": "almalink-519314",
+    "storage_bucket": "almalink-519314.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:760477817994:android:6c20826a57a716189fe173",
+        "android_client_info": {
+          "package_name": "in.linkup.mnit.linkup_mnit"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "760477817994-3fgtqeqe9rs4dc3t756dnvncejc4k46q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCpvx0XIaRFS-MqDkacNyzn3a_83r_A-vc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "760477817994-3fgtqeqe9rs4dc3t756dnvncejc4k46q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
