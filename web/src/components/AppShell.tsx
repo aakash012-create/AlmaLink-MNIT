@@ -12,6 +12,7 @@ import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { CampusEvent, MemberProfile, OpportunityItem, ThemeMode } from "@/lib/types";
 import {
   NOTIF_UPDATED_EVENT,
+  isNativeAndroidNotifications,
   registerNotificationServiceWorker,
   showPhoneNotification,
 } from "@/lib/phoneNotifications";
@@ -113,17 +114,18 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
 
         if (allowPopup && seeded) {
           const fresh = unread.filter((n) => !seenSet.has(n.id)).slice(0, 3);
-          const onMessagesVisible =
+          const inOpenPhoneThread =
             typeof document !== "undefined" &&
             document.visibilityState === "visible" &&
-            window.location.pathname === "/messages";
+            window.location.pathname === "/messages" &&
+            document.body.classList.contains("chat-thread-open");
 
           for (const n of fresh) {
             const isChat =
               n.event_type === "direct_message" ||
               n.event_type === "group_message" ||
               n.event_type === "broadcast_message";
-            if (isChat && onMessagesVisible) continue;
+            if (isChat && inOpenPhoneThread) continue;
             showPhoneNotification(
               n.title || "LinkUp MNIT",
               n.body || "You have a new update.",
@@ -147,7 +149,8 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
         if (Date.now() - parsed.ts < 30_000) setUnreadCount(parsed.count);
       }
     } catch {}
-    void fetchNotifications(false);
+    // Check live immediately on mount (only pops if seenSet was already seeded — never spams on first login).
+    void fetchNotifications(true);
 
     const onNotifUpdated = () => { void fetchNotifications(false); };
     const onVisibility = () => {
@@ -156,11 +159,12 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
     window.addEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
     document.addEventListener("visibilitychange", onVisibility);
 
-    // Light poll for real-time phone/browser popups while tab/app is visible.
+    // Poll every 8s when visible (and keep checking inside native Android APK even when briefly backgrounded).
+    const isNativeApp = isNativeAndroidNotifications();
     const pollTimer = window.setInterval(() => {
-      if (document.visibilityState === "hidden") return;
+      if (!isNativeApp && document.visibilityState === "hidden") return;
       void fetchNotifications(true);
-    }, 20_000);
+    }, isNativeApp ? 8_000 : 10_000);
 
     // Only load desktop right-rail widgets when the rail is actually visible (>1120px).
     if (!showRightRail) {
