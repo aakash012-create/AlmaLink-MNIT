@@ -4,6 +4,9 @@
 .env.*.local
 *.pem
 *.key
+*firebase-adminsdk*.json
+android/android/app/google-services.json
+hs_err_pid*.log
 
 # Python / Django
 __pycache__/
