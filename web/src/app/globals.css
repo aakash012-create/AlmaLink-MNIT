@@ -439,6 +439,7 @@ button, input, textarea, select { font-family: inherit; }
   border: 0;
   background: rgba(0, 0, 0, 0.38);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: #fff;
   display: inline-flex;
   align-items: center;
@@ -506,6 +507,7 @@ button, input, textarea, select { font-family: inherit; }
   border: 0;
   background: rgba(0, 0, 0, 0.44);
   backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -696,6 +698,7 @@ button, input, textarea, select { font-family: inherit; }
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.68);
   backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #FFFFFF;
   font-size: 10px;
   font-weight: 700;
@@ -945,6 +948,7 @@ button, input, textarea, select { font-family: inherit; }
   z-index: 95;
   background: rgba(13, 23, 43, 0.62);
   backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1233,8 +1237,19 @@ button, input, textarea, select { font-family: inherit; }
   }
   .chat-shell.thread-open .chat-thread-header {
     padding-top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+    padding-left: calc(14px + env(safe-area-inset-left, 0px)) !important;
+    padding-right: calc(14px + env(safe-area-inset-right, 0px)) !important;
   }
   .chat-shell.thread-open .chat-composer-bar {
     padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    padding-left: calc(14px + env(safe-area-inset-left, 0px)) !important;
+    padding-right: calc(14px + env(safe-area-inset-right, 0px)) !important;
+  }
+  /* iOS Safari parity: prevent auto-zoom on input focus and remove tap delay */
+  .input, .textarea, .select, .search-box input {
+    font-size: 16px;
+  }
+  .btn, .icon-btn, .bottom-nav a, .bottom-nav button {
+    touch-action: manipulation;
   }
 }

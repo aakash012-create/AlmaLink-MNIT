@@ -11,9 +11,19 @@ export const metadata: Metadata = {
     statusBarStyle: "default",
     title: "AlmaLink MNIT",
   },
+  formatDetection: {
+    telephone: false,
+  },
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/almalink-logo-120.png", sizes: "120x120", type: "image/png" },
+      { url: "/almalink-logo-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [
+      { url: "/almalink-logo-120.png", sizes: "120x120", type: "image/png" },
+      { url: "/almalink-logo-512.png", sizes: "512x512", type: "image/png" },
+    ],
   },
 };
 

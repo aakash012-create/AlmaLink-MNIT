@@ -19,6 +19,7 @@ from rest_framework.views import APIView
 from apps.accounts.models import User
 from apps.connections.models import Block
 from apps.notifications.models import Notification
+from apps.notifications.push import send_push_to_users
 from common.storage import upload_media_with_overflow
 from .models import Attachment, Conversation, ConversationMember, Message
 from .serializers import ConversationSerializer, MessageSerializer
@@ -138,6 +139,12 @@ def _notify_members(conv: Conversation, sender, message: Message, fallback_label
             Notification(recipient_id=rid, event_type=event_type, title=title[:140], body=body)
             for rid in recipient_ids
         ])
+        send_push_to_users(
+            recipient_ids,
+            title=title[:140],
+            body=body,
+            data={"open_path": "/messages", "event_type": event_type},
+        )
     except Exception:
         pass
 

@@ -3,6 +3,9 @@ package `in`.almalink.mnit.almalink_mnit
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -26,6 +29,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -41,15 +46,20 @@ class MainActivity : FlutterActivity() {
         private const val VIEW_TYPE = "in.almalink.mnit/app_webview"
         private const val FILE_CHOOSER_REQUEST_CODE = 4201
         private const val AUDIO_PERMISSION_REQUEST_CODE = 4202
+        private const val NOTIF_PERMISSION_REQUEST_CODE = 4203
+        private const val NOTIF_CHANNEL_ID = "almalink_messages"
+        private const val BASE_WEB_ORIGIN = "https://alma-link-mnit.vercel.app"
     }
 
     private var methodChannel: MethodChannel? = null
     private var activeWebView: AlmaLinkWebView? = null
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingAudioPermissionRequest: PermissionRequest? = null
+    private var nextNotificationId = 1001
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        ensureNotificationChannel()
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
         methodChannel = channel
         channel.setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
@@ -100,8 +110,103 @@ class MainActivity : FlutterActivity() {
                 AlmaLinkWebViewFactory(this, channel) { created ->
                     activeWebView?.dispose()
                     activeWebView = created
+                    intent?.getStringExtra("open_path")?.let { openPath ->
+                        val safe = sanitizeOpenPath(openPath)
+                        if (safe != null) {
+                            created.load("$BASE_WEB_ORIGIN$safe")
+                            intent?.removeExtra("open_path")
+                        }
+                    }
                 }
             )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val openPath = intent.getStringExtra("open_path") ?: return
+        val safe = sanitizeOpenPath(openPath) ?: return
+        activeWebView?.load("$BASE_WEB_ORIGIN$safe")
+        intent.removeExtra("open_path")
+    }
+
+    private fun sanitizeOpenPath(raw: String?): String? {
+        val value = raw?.trim() ?: return null
+        if (!value.startsWith("/") || value.startsWith("//")) return null
+        return value
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val existing = manager.getNotificationChannel(NOTIF_CHANNEL_ID)
+        if (existing != null) return
+        val channel = NotificationChannel(
+            NOTIF_CHANNEL_ID,
+            "Messages & Broadcasts",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "AlmaLink MNIT chat messages, groups, voice notes, and broadcasts"
+            enableVibration(true)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    internal fun hasNotificationPermission(): Boolean {
+        val enabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        if (!enabled) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+        return true
+    }
+
+    internal fun requestNotificationPermission() {
+        ensureNotificationChannel()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    NOTIF_PERMISSION_REQUEST_CODE
+                )
+            }
+        }
+    }
+
+    internal fun showLocalNotification(title: String, body: String, path: String?) {
+        if (!hasNotificationPermission()) return
+        ensureNotificationChannel()
+        val safePath = sanitizeOpenPath(path) ?: "/messages"
+        val tapIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("open_path", safePath)
+        }
+        val notifId = nextNotificationId++
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            notifId,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title.ifBlank { "AlmaLink MNIT" })
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setContentIntent(pendingIntent)
+            .build()
+        try {
+            NotificationManagerCompat.from(this).notify(notifId, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked between check and notify.
+        }
     }
 
     internal fun launchFileChooser(
@@ -493,6 +598,27 @@ private class AlmaLinkWebView(
             mainHandler.post {
                 if (!isAllowedOrigin(webView.url)) return@post
                 activity.openExternalUrl(url)
+            }
+        }
+
+        @JavascriptInterface
+        fun hasNotificationPermission(): Boolean {
+            return activity.hasNotificationPermission()
+        }
+
+        @JavascriptInterface
+        fun requestNotificationPermission() {
+            mainHandler.post {
+                if (!isAllowedOrigin(webView.url)) return@post
+                activity.requestNotificationPermission()
+            }
+        }
+
+        @JavascriptInterface
+        fun showNotification(title: String?, body: String?, path: String?) {
+            mainHandler.post {
+                if (!isAllowedOrigin(webView.url)) return@post
+                activity.showLocalNotification(title ?: "AlmaLink MNIT", body ?: "", path)
             }
         }
     }

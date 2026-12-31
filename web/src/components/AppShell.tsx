@@ -10,6 +10,11 @@ import {
 import { useAuth } from "@/components/AuthContext";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { CampusEvent, MemberProfile, OpportunityItem, ThemeMode } from "@/lib/types";
+import {
+  NOTIF_UPDATED_EVENT,
+  registerNotificationServiceWorker,
+  showPhoneNotification,
+} from "@/lib/phoneNotifications";
 import { apiRequest, unwrapList } from "@/services/api";
 
 const NAV_ITEMS = [
@@ -71,32 +76,100 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
     }
     let alive = true;
 
-    // Fetch lightweight unread badge count (cached 30s per tab session to speed up page switches).
-    const notifCacheKey = `almalink_notif_count_${user.id}`;
-    const cachedNotif = (() => {
-      try {
-        const raw = sessionStorage.getItem(notifCacheKey);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw) as { count: number; ts: number };
-        if (Date.now() - parsed.ts < 30_000) return parsed.count;
-      } catch {}
-      return null;
-    })();
-    if (cachedNotif !== null) {
-      setUnreadCount(cachedNotif);
-    } else {
-      apiRequest<{ read_at: string | null }[] | { results: { read_at: string | null }[] }>("/notifications/")
-        .then((nRes) => {
-          if (!alive) return;
-          const cnt = unwrapList(nRes).filter((n) => !n.read_at).length;
-          setUnreadCount(cnt);
-          try { sessionStorage.setItem(notifCacheKey, JSON.stringify({ count: cnt, ts: Date.now() })); } catch {}
-        })
-        .catch(() => {});
+    interface NotifSummary {
+      id: string;
+      event_type?: string;
+      title?: string;
+      body?: string;
+      read_at: string | null;
     }
 
+    const notifCacheKey = `almalink_notif_count_${user.id}`;
+    const seenKey = `almalink_seen_notifs_${user.id}`;
+
+    const fetchNotifications = async (allowPopup: boolean) => {
+      try {
+        const nRes = await apiRequest<NotifSummary[] | { results: NotifSummary[] }>("/notifications/");
+        if (!alive) return;
+        const rows = unwrapList(nRes);
+        const unread = rows.filter((n) => !n.read_at);
+        const cnt = unread.length;
+        setUnreadCount(cnt);
+        try { sessionStorage.setItem(notifCacheKey, JSON.stringify({ count: cnt, ts: Date.now() })); } catch {}
+
+        // Track seen notification IDs so first load never spams old notifications.
+        let seeded = false;
+        let seenSet = new Set<string>();
+        try {
+          const rawSeen = localStorage.getItem(seenKey);
+          if (rawSeen) {
+            const arr = JSON.parse(rawSeen) as string[];
+            if (Array.isArray(arr)) {
+              seenSet = new Set(arr);
+              seeded = true;
+            }
+          }
+        } catch {}
+
+        if (allowPopup && seeded) {
+          const fresh = unread.filter((n) => !seenSet.has(n.id)).slice(0, 3);
+          const onMessagesVisible =
+            typeof document !== "undefined" &&
+            document.visibilityState === "visible" &&
+            window.location.pathname === "/messages";
+
+          for (const n of fresh) {
+            const isChat =
+              n.event_type === "direct_message" ||
+              n.event_type === "group_message" ||
+              n.event_type === "broadcast_message";
+            if (isChat && onMessagesVisible) continue;
+            showPhoneNotification(
+              n.title || "AlmaLink MNIT",
+              n.body || "You have a new update.",
+              isChat ? "/messages" : "/notifications"
+            );
+          }
+        }
+
+        const nextSeen = Array.from(new Set([...rows.map((r) => r.id), ...Array.from(seenSet)])).slice(0, 80);
+        try { localStorage.setItem(seenKey, JSON.stringify(nextSeen)); } catch {}
+      } catch {}
+    };
+
+    void registerNotificationServiceWorker();
+
+    // Show cached badge instantly while checking live notifications.
+    try {
+      const raw = sessionStorage.getItem(notifCacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { count: number; ts: number };
+        if (Date.now() - parsed.ts < 30_000) setUnreadCount(parsed.count);
+      }
+    } catch {}
+    void fetchNotifications(false);
+
+    const onNotifUpdated = () => { void fetchNotifications(false); };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void fetchNotifications(true);
+    };
+    window.addEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    // Light poll for real-time phone/browser popups while app or tab stays running.
+    const pollTimer = window.setInterval(() => {
+      void fetchNotifications(true);
+    }, 20_000);
+
     // Only load desktop right-rail widgets when the rail is actually visible (>1120px).
-    if (!showRightRail) return () => { alive = false; };
+    if (!showRightRail) {
+      return () => {
+        alive = false;
+        window.clearInterval(pollTimer);
+        window.removeEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
+        document.removeEventListener("visibilitychange", onVisibility);
+      };
+    }
 
     const railCacheKey = `almalink_rail_${user.id}`;
     try {
@@ -109,7 +182,12 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
           setSuggested(parsed.suggested);
           setEvents(parsed.events);
           setOpps(parsed.opps);
-          return () => { alive = false; };
+          return () => {
+            alive = false;
+            window.clearInterval(pollTimer);
+            window.removeEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
+            document.removeEventListener("visibilitychange", onVisibility);
+          };
         }
       }
     } catch {}
@@ -130,7 +208,12 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
         sessionStorage.setItem(railCacheKey, JSON.stringify({ suggested: nextSuggested, events: nextEvents, opps: nextOpps, ts: Date.now() }));
       } catch {}
     });
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+      window.clearInterval(pollTimer);
+      window.removeEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [user, showRightRail]);
 
   function cycleTheme() {

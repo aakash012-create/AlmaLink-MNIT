@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type {} from "@/lib/phoneNotifications";
 import { apiRequest } from "@/services/api";
 
 export interface GoogleAuthResponse {
@@ -14,10 +15,6 @@ export interface GoogleAuthResponse {
 
 declare global {
   interface Window {
-    AlmaLinkNative?: {
-      signInWithGoogle?: () => void;
-      openExternal?: (url: string) => void;
-    };
     __onAlmaLinkGoogleToken?: (idToken: string) => void;
     __onAlmaLinkGoogleError?: (message: string) => void;
     google?: {

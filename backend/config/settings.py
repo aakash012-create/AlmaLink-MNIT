@@ -260,6 +260,10 @@ R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "").strip()
 R2_BUCKET_NAME = os.getenv("R2_BUCKET_NAME", "").strip()
 R2_PUBLIC_BASE_URL = os.getenv("R2_PUBLIC_BASE_URL", "").strip().rstrip("/")
 
+# Optional Firebase Cloud Messaging HTTP v1 (free Spark plan, no credit card)
+FIREBASE_SERVICE_ACCOUNT_JSON = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+FIREBASE_SERVICE_ACCOUNT_FILE = os.getenv("FIREBASE_SERVICE_ACCOUNT_FILE", "").strip()
+
 # College email policy & Google OAuth (set in backend/.env for real Google Sign-In)
 COLLEGE_EMAIL_DOMAINS = [
     d.strip().lower().lstrip("@")
