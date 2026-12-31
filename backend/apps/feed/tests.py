@@ -60,7 +60,7 @@ class FeedMediaPostTests(APITestCase):
             def read(self):
                 return json.dumps({"secure_url": "https://res.cloudinary.com/demo/image/upload/campus.png"}).encode()
 
-        with patch("apps.feed.views.urlopen", return_value=_FakeResp()) as mock_open:
+        with patch("common.storage.urlopen", return_value=_FakeResp()) as mock_open:
             resp = self.client.post(
                 "/api/v1/posts/",
                 {"media_file": upload, "body": "Freshers night", "tags": "OAT,Blitz"},

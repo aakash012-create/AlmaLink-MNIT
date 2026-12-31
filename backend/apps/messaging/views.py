@@ -1,24 +1,17 @@
-import hashlib
-import json
 import mimetypes
 import os
 import re
-import time
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
-import uuid
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
-from django.conf import settings
 from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, permissions, status
-from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -26,88 +19,30 @@ from rest_framework.views import APIView
 from apps.accounts.models import User
 from apps.connections.models import Block
 from apps.notifications.models import Notification
+from common.storage import upload_media_with_overflow
 from .models import Attachment, Conversation, ConversationMember, Message
 from .serializers import ConversationSerializer, MessageSerializer
 
 RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 VIDEO_EXTS = {".mp4", ".webm", ".mov"}
+AUDIO_EXTS = {".ogg", ".mp3", ".m4a", ".wav", ".aac", ".opus", ".weba"}
 DOC_EXTS = {".pdf", ".doc", ".docx", ".txt", ".zip", ".ppt", ".pptx", ".xls", ".xlsx", ".csv"}
 MAX_CHAT_FILE_BYTES = 25 * 1024 * 1024  # 25 MB
 
 
-def _cloudinary_configured() -> bool:
-    return bool(
-        getattr(settings, "CLOUDINARY_CLOUD_NAME", "")
-        and getattr(settings, "CLOUDINARY_API_KEY", "")
-        and getattr(settings, "CLOUDINARY_API_SECRET", "")
-    )
-
-
-def _upload_chat_media_to_cloudinary(upload, kind: str, folder: str = "almalink_mnit/chat") -> str:
-    cloud = settings.CLOUDINARY_CLOUD_NAME
-    api_key = settings.CLOUDINARY_API_KEY
-    api_secret = settings.CLOUDINARY_API_SECRET
-    timestamp = str(int(time.time()))
-    sig_payload = f"folder={folder}&timestamp={timestamp}{api_secret}"
-    signature = hashlib.sha1(sig_payload.encode("utf-8")).hexdigest()
-
-    boundary = "----AlmaLinkChatBoundary" + uuid.uuid4().hex
-    parts: list[bytes] = []
-
-    def add_field(name: str, value: str) -> None:
-        parts.append(
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode("utf-8")
-        )
-
-    add_field("api_key", api_key)
-    add_field("timestamp", timestamp)
-    add_field("folder", folder)
-    add_field("signature", signature)
-
-    filename = os.path.basename(upload.name or "file").replace('"', "")
-    ctype = getattr(upload, "content_type", "") or "application/octet-stream"
-    upload.seek(0)
-    file_bytes = upload.read()
-    parts.append(
-        (
-            f"--{boundary}\r\n"
-            f"Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
-            f"Content-Type: {ctype}\r\n\r\n"
-        ).encode("utf-8")
-        + file_bytes
-        + b"\r\n"
-    )
-    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
-    body = b"".join(parts)
-
-    resource_type = "raw" if kind == "file" else "auto"
-    req = Request(
-        f"https://api.cloudinary.com/v1_1/{cloud}/{resource_type}/upload",
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        method="POST",
-    )
-    try:
-        with urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="ignore")[:240]
-        raise APIException(f"Cloudinary upload failed ({exc.code}): {err_body}") from exc
-    except (URLError, TimeoutError, ValueError) as exc:
-        raise APIException(f"Cloudinary upload failed: {exc}") from exc
-
-    secure_url = data.get("secure_url")
-    if not secure_url:
-        raise APIException("Cloudinary did not return a secure_url for the uploaded file.")
-    return secure_url
-
-
-def _classify_upload(upload) -> tuple[str, str]:
+def _classify_upload(upload, hint_kind: str = "") -> tuple[str, str]:
     if upload.size > MAX_CHAT_FILE_BYTES:
         raise ValidationError("File size must be 25 MB or less.")
     ext = os.path.splitext(upload.name or "")[1].lower()
     ctype = (getattr(upload, "content_type", "") or "").lower()
+    # Check audio BEFORE video so MediaRecorder .webm voice notes classify as "audio".
+    if (
+        ctype.startswith("audio/")
+        or ext in AUDIO_EXTS
+        or (hint_kind == "audio" and ext in (".webm", ".mp4"))
+    ):
+        return "audio", ctype or mimetypes.guess_type(upload.name or "")[0] or "audio/webm"
     if ext in IMAGE_EXTS or (ctype.startswith("image/") and ctype not in ("image/svg+xml", "image/gif")):
         return "image", ctype or mimetypes.guess_type(upload.name or "")[0] or "image/jpeg"
     if ext in VIDEO_EXTS or ctype.startswith("video/"):
@@ -115,7 +50,7 @@ def _classify_upload(upload) -> tuple[str, str]:
     if ext in DOC_EXTS:
         return "file", ctype or mimetypes.guess_type(upload.name or "")[0] or "application/octet-stream"
     raise ValidationError(
-        "Unsupported file type. Allowed: photos (.jpg/.png/.webp), videos (.mp4/.webm/.mov), and documents (.pdf/.doc/.docx/.txt/.zip/.ppt/.pptx/.xls/.xlsx/.csv)."
+        "Unsupported file type. Allowed: photos (.jpg/.png/.webp), videos (.mp4/.webm/.mov), voice/audio (.webm/.ogg/.m4a/.mp3/.wav/.aac/.opus), and documents (.pdf/.doc/.docx/.txt/.zip/.ppt/.pptx/.xls/.xlsx/.csv)."
     )
 
 
@@ -124,11 +59,13 @@ def _classify_url(url: str, hint_kind: str = "") -> tuple[str, str]:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValidationError("Attachment URL must start with https:// or http://.")
     ext = os.path.splitext(parsed.path)[1].lower()
+    if hint_kind == "audio" or ext in AUDIO_EXTS:
+        return "audio", mimetypes.guess_type(parsed.path)[0] or "audio/webm"
     if ext in VIDEO_EXTS:
         return "video", mimetypes.guess_type(parsed.path)[0] or "video/mp4"
     if ext in IMAGE_EXTS:
         return "image", mimetypes.guess_type(parsed.path)[0] or "image/jpeg"
-    if hint_kind in ("image", "video", "file"):
+    if hint_kind in ("image", "video", "audio", "file"):
         return hint_kind, mimetypes.guess_type(parsed.path)[0] or "application/octet-stream"
     return "file", mimetypes.guess_type(parsed.path)[0] or "application/octet-stream"
 
@@ -364,7 +301,7 @@ class ConversationMessagesView(APIView):
         kind = ""
         ctype = ""
         if upload:
-            kind, ctype = _classify_upload(upload)
+            kind, ctype = _classify_upload(upload, hint_kind=hint_kind)
         elif file_url:
             kind, ctype = _classify_url(file_url, hint_kind)
 
@@ -377,8 +314,12 @@ class ConversationMessagesView(APIView):
             )
             if upload:
                 safe_name = os.path.basename(upload.name or "file")[:255]
-                if _cloudinary_configured():
-                    secure_url = _upload_chat_media_to_cloudinary(upload, kind)
+                secure_url = upload_media_with_overflow(
+                    upload,
+                    folder="almalink_mnit/chat",
+                    resource_type="raw" if kind == "file" else ("video" if kind == "audio" else "auto"),
+                )
+                if secure_url:
                     Attachment.objects.create(
                         message=msg,
                         file_url=secure_url,
@@ -416,7 +357,12 @@ class ConversationMessagesView(APIView):
         )
         data = MessageSerializer(msg, context={"request": request}).data
         _broadcast_event(conv.id, "chat.message", data)
-        fallback = {"image": "Sent a photo", "video": "Sent a video", "file": "Sent a file"}.get(kind, "")
+        fallback = {
+            "image": "Sent a photo",
+            "video": "Sent a video",
+            "audio": "Sent a voice message",
+            "file": "Sent a file",
+        }.get(kind, "")
         _notify_members(conv, request.user, msg, fallback)
         return Response(data, status=status.HTTP_201_CREATED)
 
@@ -496,7 +442,7 @@ class ChatAttachmentStreamView(APIView):
         content_type = att.content_type or guessed or "application/octet-stream"
         range_header = request.headers.get("Range") or request.META.get("HTTP_RANGE", "")
 
-        if range_header and att.kind == "video":
+        if range_header and att.kind in ("video", "audio"):
             match = RANGE_RE.match(range_header.strip())
             if match:
                 first_str, last_str = match.groups()

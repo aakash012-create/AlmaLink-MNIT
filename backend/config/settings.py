@@ -8,6 +8,7 @@ Follows the AlmaLink MNIT Product Blueprint (v1.0):
 """
 
 from datetime import timedelta
+import importlib.util
 import os
 from pathlib import Path
 import secrets
@@ -187,9 +188,12 @@ CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
 
 # Ensure SQLite works cleanly in local dev; use DATABASE_URL (PostgreSQL) in production.
 
-# Channels (WebSocket messaging)
+# Channels (WebSocket messaging) & Django cache (auto-switches to Upstash Redis when REDIS_URL is set)
 REDIS_URL = os.getenv("REDIS_URL", "").strip()
-if REDIS_URL:
+_HAS_CHANNELS_REDIS = importlib.util.find_spec("channels_redis") is not None
+_HAS_REDIS_CLIENT = importlib.util.find_spec("redis") is not None
+
+if REDIS_URL and _HAS_CHANNELS_REDIS:
     CHANNEL_LAYERS = {
         "default": {
             "BACKEND": "channels_redis.core.RedisChannelLayer",
@@ -199,6 +203,22 @@ if REDIS_URL:
 else:
     CHANNEL_LAYERS = {
         "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}
+    }
+
+if REDIS_URL and _HAS_REDIS_CLIENT:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "TIMEOUT": 300,
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "almalink-default",
+        }
     }
 
 # Security baseline (Blueprint Page 11)
@@ -228,10 +248,17 @@ GMAIL_CLIENT_ID = os.getenv("GMAIL_CLIENT_ID", "")
 GMAIL_CLIENT_SECRET = os.getenv("GMAIL_CLIENT_SECRET", "")
 GMAIL_REFRESH_TOKEN = os.getenv("GMAIL_REFRESH_TOKEN", "")
 
-# Optional Cloudinary permanent storage for Reel videos (recommended on Render Free)
-CLOUDINARY_CLOUD_NAME = os.getenv("CLOUDINARY_CLOUD_NAME", "")
-CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY", "")
-CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET", "")
+# Tier-1 Cloudinary permanent storage for uploaded media (recommended on Render Free)
+CLOUDINARY_CLOUD_NAME = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY", "").strip()
+CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+
+# Tier-2 Cloudflare R2 overflow storage (used automatically after Cloudinary is full/failing)
+R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "").strip()
+R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID", "").strip()
+R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "").strip()
+R2_BUCKET_NAME = os.getenv("R2_BUCKET_NAME", "").strip()
+R2_PUBLIC_BASE_URL = os.getenv("R2_PUBLIC_BASE_URL", "").strip().rstrip("/")
 
 # College email policy & Google OAuth (set in backend/.env for real Google Sign-In)
 COLLEGE_EMAIL_DOMAINS = [

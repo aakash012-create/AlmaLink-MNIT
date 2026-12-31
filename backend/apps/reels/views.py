@@ -1,95 +1,21 @@
-import hashlib
-import json
 import mimetypes
 import os
 import re
-import time
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
-import uuid
 
-from django.conf import settings
 from django.db.models import Count
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions, status
-from rest_framework.exceptions import APIException
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from common.permissions import IsOwnerOrReadOnly
+from common.storage import upload_media_with_overflow
 from .models import Reel, ReelLike
 from .serializers import ReelSerializer
 
 RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
-
-
-def _cloudinary_configured() -> bool:
-    return bool(
-        getattr(settings, "CLOUDINARY_CLOUD_NAME", "")
-        and getattr(settings, "CLOUDINARY_API_KEY", "")
-        and getattr(settings, "CLOUDINARY_API_SECRET", "")
-    )
-
-
-def _upload_video_to_cloudinary(upload, folder: str = "almalink_mnit/reels") -> str:
-    """Signed HTTPS multipart upload to Cloudinary (zero extra Python dependencies)."""
-    cloud = settings.CLOUDINARY_CLOUD_NAME
-    api_key = settings.CLOUDINARY_API_KEY
-    api_secret = settings.CLOUDINARY_API_SECRET
-    timestamp = str(int(time.time()))
-    sig_payload = f"folder={folder}&timestamp={timestamp}{api_secret}"
-    signature = hashlib.sha1(sig_payload.encode("utf-8")).hexdigest()
-
-    boundary = "----AlmaLinkBoundary" + uuid.uuid4().hex
-    parts: list[bytes] = []
-
-    def add_field(name: str, value: str) -> None:
-        parts.append(
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode("utf-8")
-        )
-
-    add_field("api_key", api_key)
-    add_field("timestamp", timestamp)
-    add_field("folder", folder)
-    add_field("signature", signature)
-
-    filename = os.path.basename(upload.name or "reel.mp4").replace('"', "")
-    ctype = getattr(upload, "content_type", "") or "video/mp4"
-    upload.seek(0)
-    file_bytes = upload.read()
-    parts.append(
-        (
-            f"--{boundary}\r\n"
-            f"Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
-            f"Content-Type: {ctype}\r\n\r\n"
-        ).encode("utf-8")
-        + file_bytes
-        + b"\r\n"
-    )
-    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
-    body = b"".join(parts)
-
-    req = Request(
-        f"https://api.cloudinary.com/v1_1/{cloud}/video/upload",
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        method="POST",
-    )
-    try:
-        with urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="ignore")[:240]
-        raise APIException(f"Cloudinary upload failed ({exc.code}): {err_body}") from exc
-    except (URLError, TimeoutError, ValueError) as exc:
-        raise APIException(f"Cloudinary upload failed: {exc}") from exc
-
-    secure_url = data.get("secure_url")
-    if not secure_url:
-        raise APIException("Cloudinary did not return a secure_url for the uploaded video.")
-    return secure_url
 
 
 def _file_slice_iterator(path: str, start: int, length: int, chunk_size: int = 8192 * 8):
@@ -118,15 +44,16 @@ class ReelListCreateView(generics.ListCreateAPIView):
     def perform_create(self, serializer):
         upload = serializer.validated_data.get("video_file")
         ctype = getattr(upload, "content_type", "video/mp4") if upload else "video/mp4"
-        if upload and _cloudinary_configured():
-            secure_url = _upload_video_to_cloudinary(upload)
-            serializer.save(
-                author=self.request.user,
-                video_file="",
-                video_url=secure_url,
-                content_type=ctype or "video/mp4",
-            )
-            return
+        if upload:
+            secure_url = upload_media_with_overflow(upload, folder="almalink_mnit/reels", resource_type="video")
+            if secure_url:
+                serializer.save(
+                    author=self.request.user,
+                    video_file="",
+                    video_url=secure_url,
+                    content_type=ctype or "video/mp4",
+                )
+                return
         serializer.save(author=self.request.user, content_type=ctype or "video/mp4")
 
 

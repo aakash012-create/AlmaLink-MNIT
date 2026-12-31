@@ -1,10 +1,12 @@
 package `in`.almalink.mnit.almalink_mnit
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -14,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -22,6 +25,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -35,11 +40,13 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL_NAME = "in.almalink.mnit/webview"
         private const val VIEW_TYPE = "in.almalink.mnit/app_webview"
         private const val FILE_CHOOSER_REQUEST_CODE = 4201
+        private const val AUDIO_PERMISSION_REQUEST_CODE = 4202
     }
 
     private var methodChannel: MethodChannel? = null
     private var activeWebView: AlmaLinkWebView? = null
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingAudioPermissionRequest: PermissionRequest? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -184,9 +191,44 @@ class MainActivity : FlutterActivity() {
         CookieManager.getInstance().flush()
     }
 
+    internal fun requestAudioCapture(request: PermissionRequest) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            == PackageManager.PERMISSION_GRANTED
+        ) {
+            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            return
+        }
+        pendingAudioPermissionRequest?.deny()
+        pendingAudioPermissionRequest = request
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.RECORD_AUDIO),
+            AUDIO_PERMISSION_REQUEST_CODE
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != AUDIO_PERMISSION_REQUEST_CODE) return
+        val pending = pendingAudioPermissionRequest ?: return
+        pendingAudioPermissionRequest = null
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            pending.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+        } else {
+            pending.deny()
+        }
+    }
+
     override fun onDestroy() {
         pendingFileCallback?.onReceiveValue(null)
         pendingFileCallback = null
+        pendingAudioPermissionRequest?.deny()
+        pendingAudioPermissionRequest = null
         activeWebView?.dispose()
         activeWebView = null
         super.onDestroy()
@@ -294,6 +336,19 @@ private class AlmaLinkWebView(
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 super.onProgressChanged(view, newProgress)
                 notifyFlutter("onProgress", mapOf("progress" to newProgress))
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                mainHandler.post {
+                    val allowed = isAllowedOrigin(request.origin?.toString())
+                    val wantsAudio = request.resources?.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) == true
+                    if (allowed && wantsAudio) {
+                        activity.requestAudioCapture(request)
+                    } else {
+                        request.deny()
+                    }
+                }
             }
 
             override fun onShowFileChooser(

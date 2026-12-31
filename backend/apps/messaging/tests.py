@@ -179,7 +179,7 @@ class ChatMediaEditDeleteReplyTests(APITestCase):
                 return json.dumps({"secure_url": "https://res.cloudinary.com/demo/raw/upload/notes.pdf"}).encode()
 
         with override_settings(CLOUDINARY_CLOUD_NAME="demo", CLOUDINARY_API_KEY="k", CLOUDINARY_API_SECRET="s"):
-            with patch("apps.messaging.views.urlopen", return_value=_FakeResp()):
+            with patch("common.storage.urlopen", return_value=_FakeResp()):
                 up = self.client.post(
                     f"/api/v1/conversations/{self.cid}/messages/",
                     {"file": pdf, "body": "DSA notes"},
@@ -195,6 +195,46 @@ class ChatMediaEditDeleteReplyTests(APITestCase):
             self.client.get(f"/api/v1/conversations/{self.cid}/messages/").status_code,
             status.HTTP_403_FORBIDDEN,
         )
+
+    def test_voice_message_webm_classified_as_audio_and_range_supported(self):
+        voice = SimpleUploadedFile("voice-123.webm", b"\x1a\x45\xdf\xa3" + b"0" * 64, content_type="audio/webm;codecs=opus")
+        sent = self.client.post(
+            f"/api/v1/conversations/{self.cid}/messages/",
+            {"file": voice, "kind": "audio"},
+            format="multipart",
+        )
+        self.assertEqual(sent.status_code, status.HTTP_201_CREATED)
+        att = sent.data["attachments"][0]
+        self.assertEqual(att["kind"], "audio")
+        self.assertTrue(att["url"].endswith(f"/attachments/{att['id']}/"))
+
+        # Recipient notification uses voice label
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.bob, body="Sent a voice message").exists()
+        )
+
+        # Chat list last_message preview shows "Voice message"
+        convs = self.client.get("/api/v1/conversations/")
+        rows = convs.data["results"] if isinstance(convs.data, dict) else convs.data
+        dm = [c for c in rows if c["id"] == str(self.cid)][0]
+        self.assertEqual(dm["last_message"]["body"], "Voice message")
+
+        # HTTP Range (206) streaming works for voice seeking
+        stream = self.client.get(f"/api/v1/conversations/attachments/{att['id']}/", HTTP_RANGE="bytes=0-15")
+        self.assertEqual(stream.status_code, 206)
+        self.assertEqual(stream["Accept-Ranges"], "bytes")
+        stream.close()
+
+        # Reply preview shows "Voice message"
+        self.client.force_authenticate(user=self.bob)
+        reply = self.client.post(
+            f"/api/v1/conversations/{self.cid}/messages/",
+            {"body": "Got it!", "reply_to": sent.data["id"]},
+            format="json",
+        )
+        self.assertEqual(reply.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(reply.data["reply_preview"]["body"], "Voice message")
+        self.assertEqual(reply.data["reply_preview"]["kind"], "audio")
 
 
 class GroupChatTests(APITestCase):

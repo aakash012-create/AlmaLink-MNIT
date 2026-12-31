@@ -78,7 +78,7 @@ class ReelsUploadTests(APITestCase):
 
         self.client.force_authenticate(user=self.student)
         mp4 = SimpleUploadedFile("fest.mp4", b"\x00\x00\x00\x18ftypmp42", content_type="video/mp4")
-        with patch("apps.reels.views.urlopen", return_value=FakeResp(
+        with patch("common.storage.urlopen", return_value=FakeResp(
             json.dumps({"secure_url": "https://res.cloudinary.com/demo-cloud/video/upload/v1/almalink_mnit/reels/fest.mp4"}).encode("utf-8")
         )) as mock_open:
             created = self.client.post(

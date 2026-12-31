@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft, Bell, BellOff, Check, CornerUpLeft, Download, FileText, Film, ImagePlus,
-  LogOut, Megaphone, MessageSquarePlus, Paperclip, Pencil, Search, Send, Trash2,
+  LogOut, Megaphone, MessageSquarePlus, Mic, Paperclip, Pause, Pencil, Play, Search, Send, Trash2,
   UserPlus, Users, X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -18,6 +18,94 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDuration(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const whole = Math.floor(sec);
+  const m = Math.floor(whole / 60);
+  const s = whole % 60;
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
+
+function VoiceMessagePlayer({ url, mine }: { url: string; mine: boolean }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [current, setCurrent] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  function togglePlay() {
+    const el = audioRef.current;
+    if (!el) return;
+    if (playing) {
+      el.pause();
+    } else {
+      el.play().catch(() => {});
+    }
+  }
+
+  function onSeek(e: React.ChangeEvent<HTMLInputElement>) {
+    const el = audioRef.current;
+    if (!el || !Number.isFinite(duration) || duration <= 0) return;
+    const next = Number(e.target.value);
+    el.currentTime = next;
+    setCurrent(next);
+  }
+
+  const maxDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
+
+  return (
+    <div className={`voice-player${mine ? " mine" : ""}`}>
+      <audio
+        ref={audioRef}
+        src={url}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setCurrent(0);
+        }}
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
+        onDurationChange={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
+        onTimeUpdate={(e) => {
+          setCurrent(e.currentTarget.currentTime || 0);
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
+      />
+      <button
+        type="button"
+        className="voice-play-btn"
+        onClick={togglePlay}
+        aria-label={playing ? "Pause voice message" : "Play voice message"}
+      >
+        {playing ? <Pause size={15} /> : <Play size={15} style={{ marginLeft: 1 }} />}
+      </button>
+      <div className="voice-track-wrap">
+        <input
+          type="range"
+          min={0}
+          max={maxDur || 1}
+          step={0.05}
+          value={maxDur ? Math.min(current, maxDur) : 0}
+          onChange={onSeek}
+          disabled={!maxDur}
+          className="voice-range"
+          aria-label="Voice message progress"
+        />
+        <div className="voice-time">
+          {playing || current > 0 ? formatDuration(current) : maxDur ? formatDuration(maxDur) : "Voice"}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function ChatsContent() {
@@ -50,11 +138,87 @@ function ChatsContent() {
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
   const [sending, setSending] = useState(false);
 
+  // Voice recording (hold mic icon) state
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [recordCancelling, setRecordCancelling] = useState(false);
+  const [uploadingVoice, setUploadingVoice] = useState(false);
+  const [voiceHint, setVoiceHint] = useState("");
+
   const wsRef = useRef<WebSocket | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+  const voiceHintTimerRef = useRef<number | null>(null);
+  const recordStartXRef = useRef<number>(0);
+  const recordStartTimeRef = useRef<number>(0);
+  const recordCancelledRef = useRef<boolean>(false);
+  const isHoldingRef = useRef<boolean>(false);
+  const activePointerIdRef = useRef<number | null>(null);
+  const activeIdRef = useRef<string | null>(activeId);
+  const replyingToRef = useRef<ChatMessage | null>(replyingTo);
+
+  useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
+  useEffect(() => { replyingToRef.current = replyingTo; }, [replyingTo]);
+
+  // Hide mobile bottom nav bar & topbar when a chat thread is open on phone (WhatsApp-style).
+  useEffect(() => {
+    const active = Boolean(mobileShowThread && activeId);
+    document.body.classList.toggle("chat-thread-open", active);
+    return () => {
+      document.body.classList.remove("chat-thread-open");
+    };
+  }, [mobileShowThread, activeId]);
+
+  const showTempVoiceHint = useCallback((msg: string) => {
+    setVoiceHint(msg);
+    if (voiceHintTimerRef.current) window.clearTimeout(voiceHintTimerRef.current);
+    voiceHintTimerRef.current = window.setTimeout(() => setVoiceHint(""), 2200);
+  }, []);
+
+  const stopStreamTracks = useCallback(() => {
+    if (recordTimerRef.current) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+  }, []);
+
+  const cancelVoiceRecording = useCallback(() => {
+    isHoldingRef.current = false;
+    activePointerIdRef.current = null;
+    recordCancelledRef.current = true;
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      try { rec.stop(); } catch {}
+    } else {
+      stopStreamTracks();
+    }
+    setIsRecording(false);
+    setRecordCancelling(false);
+    setRecordSeconds(0);
+  }, [stopStreamTracks]);
+
+  useEffect(() => {
+    return () => {
+      isHoldingRef.current = false;
+      recordCancelledRef.current = true;
+      const rec = mediaRecorderRef.current;
+      if (rec && rec.state !== "inactive") {
+        try { rec.stop(); } catch {}
+      }
+      stopStreamTracks();
+      if (voiceHintTimerRef.current) window.clearTimeout(voiceHintTimerRef.current);
+    };
+  }, [stopStreamTracks]);
 
   const clearPendingFile = useCallback(() => {
     setPendingFilePreview((prev) => {
@@ -117,6 +281,7 @@ function ChatsContent() {
     setEditingMsg(null);
     setShowAttachMenu(false);
     clearPendingFile();
+    cancelVoiceRecording();
     if (!user || !activeId) { setMessages([]); return; }
     let alive = true;
     apiRequest<ChatMessage[]>(`/conversations/${activeId}/messages/`)
@@ -153,7 +318,7 @@ function ChatsContent() {
     } catch {
       return () => { alive = false; };
     }
-  }, [user, activeId, clearPendingFile, loadConvs]);
+  }, [user, activeId, clearPendingFile, cancelVoiceRecording, loadConvs]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -362,6 +527,154 @@ function ChatsContent() {
       loadConvs();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete message.");
+    }
+  }
+
+  async function uploadVoiceBlob(blob: Blob, mimeType: string) {
+    const targetChatId = activeIdRef.current;
+    if (!targetChatId || blob.size === 0) return;
+    const ext = mimeType.includes("mp4") ? "m4a" : mimeType.includes("ogg") ? "ogg" : "webm";
+    const file = new File([blob], `voice-${Date.now()}.${ext}`, { type: mimeType || "audio/webm" });
+    setUploadingVoice(true);
+    setError("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", "audio");
+      const currentReply = replyingToRef.current;
+      if (currentReply) fd.append("reply_to", currentReply.id);
+      const saved = await apiRequest<ChatMessage>(`/conversations/${targetChatId}/messages/`, {
+        method: "POST",
+        body: fd,
+      });
+      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      setReplyingTo(null);
+      loadConvs();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send voice message.");
+    } finally {
+      setUploadingVoice(false);
+    }
+  }
+
+  async function onMicPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!activeId || uploadingVoice || isRecording || sending) return;
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    e.preventDefault();
+    setError("");
+    setShowAttachMenu(false);
+    setVoiceHint("");
+
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("Voice recording is not supported on this browser.");
+      return;
+    }
+
+    isHoldingRef.current = true;
+    recordCancelledRef.current = false;
+    recordStartXRef.current = e.clientX;
+    activePointerIdRef.current = e.pointerId;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      isHoldingRef.current = false;
+      activePointerIdRef.current = null;
+      setError("Microphone permission denied. Allow microphone access to send voice messages.");
+      return;
+    }
+
+    // User released before microphone permission dialog resolved.
+    if (!isHoldingRef.current) {
+      stream.getTracks().forEach((t) => t.stop());
+      showTempVoiceHint("Hold mic to record a voice message");
+      return;
+    }
+
+    const mimeCandidates = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/mp4",
+      "audio/ogg;codecs=opus",
+      "audio/ogg",
+    ];
+    const pickedMime = mimeCandidates.find((m) => {
+      try { return MediaRecorder.isTypeSupported(m); } catch { return false; }
+    }) || "";
+
+    let recorder: MediaRecorder;
+    try {
+      recorder = pickedMime ? new MediaRecorder(stream, { mimeType: pickedMime }) : new MediaRecorder(stream);
+    } catch {
+      stream.getTracks().forEach((t) => t.stop());
+      isHoldingRef.current = false;
+      activePointerIdRef.current = null;
+      setError("Could not start audio recorder on this device.");
+      return;
+    }
+
+    mediaStreamRef.current = stream;
+    mediaRecorderRef.current = recorder;
+    audioChunksRef.current = [];
+    recordStartTimeRef.current = Date.now();
+    setRecordSeconds(0);
+    setRecordCancelling(false);
+    setIsRecording(true);
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+    };
+
+    recorder.onstop = () => {
+      const elapsed = Date.now() - recordStartTimeRef.current;
+      const cancelled = recordCancelledRef.current;
+      const chunks = audioChunksRef.current;
+      const finalMime = recorder.mimeType || pickedMime || "audio/webm";
+      audioChunksRef.current = [];
+      mediaRecorderRef.current = null;
+      stopStreamTracks();
+      setIsRecording(false);
+      setRecordCancelling(false);
+      setRecordSeconds(0);
+
+      if (cancelled) {
+        showTempVoiceHint("Recording cancelled");
+        return;
+      }
+      if (elapsed < 450) {
+        showTempVoiceHint("Hold mic to record a voice message");
+        return;
+      }
+      const blob = new Blob(chunks, { type: finalMime });
+      if (blob.size > 0) {
+        void uploadVoiceBlob(blob, finalMime);
+      }
+    };
+
+    recorder.start(100);
+    recordTimerRef.current = window.setInterval(() => {
+      setRecordSeconds(Math.floor((Date.now() - recordStartTimeRef.current) / 1000));
+    }, 250);
+  }
+
+  function onMicPointerMove(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!isHoldingRef.current || activePointerIdRef.current !== e.pointerId) return;
+    const dx = e.clientX - recordStartXRef.current;
+    const cancelling = dx < -75;
+    recordCancelledRef.current = cancelling;
+    setRecordCancelling(cancelling);
+  }
+
+  function onMicPointerEnd(e: React.PointerEvent<HTMLButtonElement>) {
+    if (activePointerIdRef.current !== e.pointerId && !isHoldingRef.current) return;
+    isHoldingRef.current = false;
+    activePointerIdRef.current = null;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      try { rec.stop(); } catch {}
     }
   }
 
@@ -609,7 +922,7 @@ function ChatsContent() {
 
         {/* Right Conversation / Group Thread Pane */}
         <div className="chat-thread-pane">
-          <div style={{ padding: "12px 14px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "var(--bg-elev)" }}>
+          <div className="chat-thread-header" style={{ padding: "12px 14px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "var(--bg-elev)" }}>
             <div className="row" style={{ gap: 8, minWidth: 0, flex: 1 }}>
               <button
                 type="button"
@@ -709,9 +1022,19 @@ function ChatsContent() {
             </div>
           )}
 
+          {error && mobileShowThread && (
+            <div style={{ padding: "6px 14px", background: "var(--warning-soft)", color: "var(--warning-ink)", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span>{error}</span>
+              <button type="button" onClick={() => setError("")} style={{ border: 0, background: "transparent", color: "inherit", cursor: "pointer", padding: 0 }} aria-label="Dismiss error">
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
           <div
             style={{
               flex: 1,
+              minHeight: 0,
               overflowY: "auto",
               padding: 16,
               display: "flex",
@@ -791,6 +1114,8 @@ function ChatsContent() {
                                   preload="metadata"
                                   style={{ maxWidth: 260, maxHeight: 280, borderRadius: 10, display: "block", background: "#000" }}
                                 />
+                              ) : a.kind === "audio" ? (
+                                <VoiceMessagePlayer url={a.url} mine={mine} />
                               ) : (
                                 <a
                                   href={a.url}
@@ -864,7 +1189,13 @@ function ChatsContent() {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <strong>Replying to {replyingTo.sender_name}: </strong>
                 <span className="muted">
-                  {replyingTo.body || (replyingTo.attachments?.[0]?.kind ? replyingTo.attachments[0].kind.toUpperCase() : "Message")}
+                  {replyingTo.body || (
+                    replyingTo.attachments?.[0]?.kind === "audio"
+                      ? "Voice message"
+                      : replyingTo.attachments?.[0]?.kind
+                        ? replyingTo.attachments[0].kind.toUpperCase()
+                        : "Message"
+                  )}
                 </span>
               </div>
               <button type="button" className="icon-btn" onClick={() => setReplyingTo(null)} aria-label="Cancel reply">
@@ -928,64 +1259,106 @@ function ChatsContent() {
             onChange={(e) => onFileSelected(e.target.files?.[0] || null)}
           />
 
+          {voiceHint && (
+            <div style={{ padding: "5px 14px", background: "var(--bg-soft)", borderTop: "1px solid var(--border)", fontSize: 12, textAlign: "center" }} className="muted">
+              {voiceHint}
+            </div>
+          )}
+
           {!canSendInActive ? (
-            <div style={{ padding: "12px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)", textAlign: "center", fontSize: 12.5 }} className="muted">
-              Broadcast channel — only admins can send messages &amp; media here. Tap <strong>{isMuted ? "Muted" : "Mute"}</strong> above to control notifications.
+            <div className="chat-composer-bar" style={{ padding: "12px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)", textAlign: "center", fontSize: 12.5 }}>
+              <span className="muted">
+                Broadcast channel — only admins can send messages &amp; media here. Tap <strong>{isMuted ? "Muted" : "Mute"}</strong> above to control notifications.
+              </span>
             </div>
           ) : (
-            <form onSubmit={sendMsg} className="row" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)", gap: 8 }}>
-              <div style={{ position: "relative" }}>
+            <form onSubmit={sendMsg} className="row chat-composer-bar" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-elev)", gap: 8 }}>
+              {isRecording ? (
+                <div className={`voice-recording-bar${recordCancelling ? " cancelling" : ""}`}>
+                  <span className="voice-rec-dot" />
+                  <strong style={{ fontVariantNumeric: "tabular-nums", fontSize: 13.5 }}>
+                    {formatDuration(recordSeconds)}
+                  </strong>
+                  <span style={{ fontSize: 12.5, marginLeft: "auto", opacity: 0.9 }}>
+                    {recordCancelling ? "Release to cancel" : "◀ Slide left to cancel"}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div style={{ position: "relative" }}>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      disabled={!activeId || Boolean(editingMsg) || uploadingVoice}
+                      onClick={() => setShowAttachMenu((v) => !v)}
+                      aria-label="Attach photo, video, or file"
+                      title="Attach photo, video, or file"
+                    >
+                      <Paperclip size={17} />
+                    </button>
+                    {showAttachMenu && (
+                      <div className="chat-attach-menu">
+                        <button type="button" className="chat-attach-item" onClick={() => photoInputRef.current?.click()}>
+                          <ImagePlus size={16} color="var(--primary)" /> Photo
+                        </button>
+                        <button type="button" className="chat-attach-item" onClick={() => videoInputRef.current?.click()}>
+                          <Film size={16} color="#2563EB" /> Video
+                        </button>
+                        <button type="button" className="chat-attach-item" onClick={() => fileInputRef.current?.click()}>
+                          <FileText size={16} color="#059669" /> File
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <input
+                    className="input"
+                    disabled={!activeId || uploadingVoice}
+                    placeholder={
+                      !activeId
+                        ? "Choose a chat, group, or All broadcast..."
+                        : uploadingVoice
+                          ? "Sending voice message..."
+                          : editingMsg
+                            ? "Edit your message..."
+                            : pendingFile
+                              ? "Add a caption (optional)..."
+                              : isBroadcast
+                                ? "Send message or media to ALL registered users..."
+                                : isGroup
+                                  ? `Message ${activeTitle}...`
+                                  : "Type a message..."
+                    }
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                  />
+                </>
+              )}
+
+              {activeId && !editingMsg && !draft.trim() && !pendingFile ? (
                 <button
                   type="button"
-                  className="icon-btn"
-                  disabled={!activeId || Boolean(editingMsg)}
-                  onClick={() => setShowAttachMenu((v) => !v)}
-                  aria-label="Attach photo, video, or file"
-                  title="Attach photo, video, or file"
+                  disabled={uploadingVoice}
+                  className={`btn btn-primary voice-mic-btn${isRecording ? " recording" : ""}${recordCancelling ? " cancelling" : ""}`}
+                  aria-label="Hold to record voice message"
+                  title="Hold to record voice message"
+                  onPointerDown={onMicPointerDown}
+                  onPointerMove={onMicPointerMove}
+                  onPointerUp={onMicPointerEnd}
+                  onPointerCancel={onMicPointerEnd}
+                  onContextMenu={(e) => e.preventDefault()}
                 >
-                  <Paperclip size={17} />
+                  <Mic size={17} />
                 </button>
-                {showAttachMenu && (
-                  <div className="chat-attach-menu">
-                    <button type="button" className="chat-attach-item" onClick={() => photoInputRef.current?.click()}>
-                      <ImagePlus size={16} color="var(--primary)" /> Photo
-                    </button>
-                    <button type="button" className="chat-attach-item" onClick={() => videoInputRef.current?.click()}>
-                      <Film size={16} color="#2563EB" /> Video
-                    </button>
-                    <button type="button" className="chat-attach-item" onClick={() => fileInputRef.current?.click()}>
-                      <FileText size={16} color="#059669" /> File
-                    </button>
-                  </div>
-                )}
-              </div>
-              <input
-                className="input"
-                disabled={!activeId}
-                placeholder={
-                  !activeId
-                    ? "Choose a chat, group, or All broadcast..."
-                    : editingMsg
-                      ? "Edit your message..."
-                      : pendingFile
-                        ? "Add a caption (optional)..."
-                        : isBroadcast
-                          ? "Send message or media to ALL registered users..."
-                          : isGroup
-                            ? `Message ${activeTitle}...`
-                            : "Type a message..."
-                }
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-              />
-              <button
-                type="submit"
-                disabled={!activeId || sending || (!draft.trim() && !pendingFile)}
-                className="btn btn-primary"
-                aria-label={editingMsg ? "Save edited message" : "Send message"}
-              >
-                {editingMsg ? <Check size={16} /> : <Send size={15} />}
-              </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!activeId || sending || uploadingVoice || (!draft.trim() && !pendingFile)}
+                  className="btn btn-primary"
+                  aria-label={editingMsg ? "Save edited message" : "Send message"}
+                >
+                  {editingMsg ? <Check size={16} /> : <Send size={15} />}
+                </button>
+              )}
             </form>
           )}
         </div>

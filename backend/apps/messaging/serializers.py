@@ -70,6 +70,7 @@ class MessageSerializer(serializers.ModelSerializer):
                 snippet = {
                     "image": "Photo",
                     "video": "Video",
+                    "audio": "Voice message",
                 }.get(first_att.kind, first_att.file_name or "File")
         return {
             "id": str(target.id),
@@ -118,6 +119,7 @@ class ConversationSerializer(serializers.ModelSerializer):
                 body_preview = {
                     "image": "Photo",
                     "video": "Video",
+                    "audio": "Voice message",
                 }.get(first_att.kind, first_att.file_name or "File")
             else:
                 body_preview = ""

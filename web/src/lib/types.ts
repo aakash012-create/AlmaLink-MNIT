@@ -105,7 +105,7 @@ export interface ConversationItem {
 
 export interface ChatAttachment {
   id: string;
-  kind: "image" | "video" | "file";
+  kind: "image" | "video" | "audio" | "file";
   file_name: string;
   content_type: string;
   size_bytes: number;
@@ -116,7 +116,7 @@ export interface ReplyPreview {
   id: string;
   sender_name: string;
   body: string;
-  kind: "image" | "video" | "file" | null;
+  kind: "image" | "video" | "audio" | "file" | null;
   is_deleted: boolean;
 }
 

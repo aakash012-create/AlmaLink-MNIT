@@ -53,6 +53,6 @@ class Attachment(models.Model):
     file = models.FileField(upload_to="chat_attachments/%Y/%m/", blank=True, null=True)
     file_url = models.URLField(max_length=500, blank=True, default="")
     file_name = models.CharField(max_length=255, blank=True, default="")
-    kind = models.CharField(max_length=16, default="file")  # "image" | "gif" | "video" | "file"
+    kind = models.CharField(max_length=16, default="file")  # "image" | "video" | "audio" | "file"
     content_type = models.CharField(max_length=100, blank=True, default="")
     size_bytes = models.PositiveIntegerField(default=0)

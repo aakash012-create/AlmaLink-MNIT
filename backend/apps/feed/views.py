@@ -1,27 +1,22 @@
-import hashlib
 import json
 import mimetypes
 import os
 import re
-import time
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
-import uuid
 
-from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions, status
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.connections.models import Block
 from common.permissions import IsOwnerOrReadOnly
+from common.storage import upload_media_with_overflow
 from .models import Bookmark, Like, Post, PostMedia
 from .serializers import PostSerializer
 
@@ -30,73 +25,6 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 VIDEO_EXTS = {".mp4", ".webm", ".mov"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_VIDEO_BYTES = 25 * 1024 * 1024  # 25 MB
-
-
-def _cloudinary_configured() -> bool:
-    return bool(
-        getattr(settings, "CLOUDINARY_CLOUD_NAME", "")
-        and getattr(settings, "CLOUDINARY_API_KEY", "")
-        and getattr(settings, "CLOUDINARY_API_SECRET", "")
-    )
-
-
-def _upload_post_media_to_cloudinary(upload, folder: str = "almalink_mnit/posts") -> str:
-    """Signed HTTPS multipart upload to Cloudinary (supports image & video via /auto/upload)."""
-    cloud = settings.CLOUDINARY_CLOUD_NAME
-    api_key = settings.CLOUDINARY_API_KEY
-    api_secret = settings.CLOUDINARY_API_SECRET
-    timestamp = str(int(time.time()))
-    sig_payload = f"folder={folder}&timestamp={timestamp}{api_secret}"
-    signature = hashlib.sha1(sig_payload.encode("utf-8")).hexdigest()
-
-    boundary = "----AlmaLinkPostBoundary" + uuid.uuid4().hex
-    parts: list[bytes] = []
-
-    def add_field(name: str, value: str) -> None:
-        parts.append(
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode("utf-8")
-        )
-
-    add_field("api_key", api_key)
-    add_field("timestamp", timestamp)
-    add_field("folder", folder)
-    add_field("signature", signature)
-
-    filename = os.path.basename(upload.name or "media").replace('"', "")
-    ctype = getattr(upload, "content_type", "") or "application/octet-stream"
-    upload.seek(0)
-    file_bytes = upload.read()
-    parts.append(
-        (
-            f"--{boundary}\r\n"
-            f"Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
-            f"Content-Type: {ctype}\r\n\r\n"
-        ).encode("utf-8")
-        + file_bytes
-        + b"\r\n"
-    )
-    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
-    body = b"".join(parts)
-
-    req = Request(
-        f"https://api.cloudinary.com/v1_1/{cloud}/auto/upload",
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        method="POST",
-    )
-    try:
-        with urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="ignore")[:240]
-        raise APIException(f"Cloudinary upload failed ({exc.code}): {err_body}") from exc
-    except (URLError, TimeoutError, ValueError) as exc:
-        raise APIException(f"Cloudinary upload failed: {exc}") from exc
-
-    secure_url = data.get("secure_url")
-    if not secure_url:
-        raise APIException("Cloudinary did not return a secure_url for the uploaded media.")
-    return secure_url
 
 
 def _parse_tags(raw_tags) -> list[str]:
@@ -213,8 +141,10 @@ class PostListCreateView(generics.ListCreateAPIView):
         with transaction.atomic():
             post = serializer.save(author=request.user)
             if media_file:
-                if _cloudinary_configured():
-                    secure_url = _upload_post_media_to_cloudinary(media_file)
+                secure_url = upload_media_with_overflow(
+                    media_file, folder="almalink_mnit/posts", resource_type="auto"
+                )
+                if secure_url:
                     PostMedia.objects.create(
                         post=post,
                         media_url=secure_url,
