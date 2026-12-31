@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Sparkles } from "lucide-react";
 import type { AdItem } from "@/lib/types";
+import { optimizeImageUrl } from "@/lib/mediaUrl";
 import { apiRequest } from "@/services/api";
 
 export type AdVariant = "feed" | "rail" | "chat" | "reel";
@@ -84,7 +85,8 @@ export function SponsoredAdCard({ placement, compact = false, variant, ad: propA
   if (!ad) return null;
 
   const domain = getDomain(ad.target_url);
-  const hasImage = Boolean(ad.image_url && !imgFailed);
+  const imageUrl = optimizeImageUrl(ad.image_url, 1080);
+  const hasImage = Boolean(imageUrl && !imgFailed);
   const cta = ad.cta_label || "Learn More";
 
   async function handleClick() {
@@ -103,10 +105,10 @@ export function SponsoredAdCard({ placement, compact = false, variant, ad: propA
       <section ref={cardRef} className="ad-reel-slide" aria-label={`Sponsored: ${ad.sponsor_name}`}>
         {hasImage && (
           <>
-            <img src={ad.image_url} alt="" aria-hidden="true" className="ad-reel-bg-blur" />
+            <img src={imageUrl} alt="" aria-hidden="true" className="ad-reel-bg-blur" />
             <div className="ad-reel-media-frame" onClick={handleClick}>
               <img
-                src={ad.image_url}
+                src={imageUrl}
                 alt={ad.title}
                 onError={() => setImgFailed(true)}
                 className="ad-reel-media"
@@ -146,7 +148,7 @@ export function SponsoredAdCard({ placement, compact = false, variant, ad: propA
       <section ref={cardRef} className="ad-chat-bar" onClick={handleClick} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && handleClick()}>
         {hasImage ? (
           <img
-            src={ad.image_url}
+            src={imageUrl}
             alt={ad.title}
             onError={() => setImgFailed(true)}
             className="ad-chat-thumb"
@@ -186,7 +188,7 @@ export function SponsoredAdCard({ placement, compact = false, variant, ad: propA
         {hasImage && (
           <div className="ad-rail-media-wrap" onClick={handleClick}>
             <img
-              src={ad.image_url}
+              src={imageUrl}
               alt={ad.title}
               onError={() => setImgFailed(true)}
               className="ad-rail-media"
@@ -239,7 +241,7 @@ export function SponsoredAdCard({ placement, compact = false, variant, ad: propA
       {hasImage && (
         <div className="ad-feed-media-wrap" onClick={handleClick}>
           <img
-            src={ad.image_url}
+            src={imageUrl}
             alt={ad.title}
             onError={() => setImgFailed(true)}
             className="ad-feed-media"
