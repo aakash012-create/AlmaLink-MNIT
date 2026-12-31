@@ -27,7 +27,7 @@ class FeedMediaPostTests(APITestCase):
             "/api/v1/posts/",
             {
                 "body": "Campus sunset!",
-                "media_url": "https://alma-link-mnit.vercel.app/ads/iphone1.png",
+                "media_url": "https://linkup-mnit.vercel.app/ads/iphone1.png",
                 "tags": ["VLTC", "Campus"],
             },
             format="json",
@@ -35,11 +35,11 @@ class FeedMediaPostTests(APITestCase):
         self.assertEqual(img.status_code, status.HTTP_201_CREATED)
         self.assertEqual(len(img.data["media"]), 1)
         self.assertEqual(img.data["media"][0]["media_type"], "image")
-        self.assertEqual(img.data["media"][0]["playback_url"], "https://alma-link-mnit.vercel.app/ads/iphone1.png")
+        self.assertEqual(img.data["media"][0]["playback_url"], "https://linkup-mnit.vercel.app/ads/iphone1.png")
 
         vid = self.client.post(
             "/api/v1/posts/",
-            {"media_url": "https://alma-link-mnit.vercel.app/reels/demo.mp4"},
+            {"media_url": "https://linkup-mnit.vercel.app/reels/demo.mp4"},
             format="json",
         )
         self.assertEqual(vid.status_code, status.HTTP_201_CREATED)

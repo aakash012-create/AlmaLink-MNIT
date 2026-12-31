@@ -17,8 +17,8 @@ class WebAppScreen extends StatefulWidget {
 }
 
 class _WebAppScreenState extends State<WebAppScreen> {
-  static const _channel = MethodChannel('in.almalink.mnit/webview');
-  static const _viewType = 'in.almalink.mnit/app_webview';
+  static const _channel = MethodChannel('in.linkup.mnit/webview');
+  static const _viewType = 'in.linkup.mnit/app_webview';
   static Future<void>? _googleInitFuture;
 
   int _progress = 0;

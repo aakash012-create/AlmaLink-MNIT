@@ -16,7 +16,7 @@ val hasUploadKey = keystorePropertiesFile.exists() &&
     !keystoreProperties.getProperty("storeFile").isNullOrBlank()
 
 android {
-    namespace = "in.almalink.mnit.almalink_mnit"
+    namespace = "in.linkup.mnit.linkup_mnit"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
     ndkVersion = "30.0.16248370"
@@ -28,7 +28,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "in.almalink.mnit.almalink_mnit"
+        applicationId = "in.linkup.mnit.linkup_mnit"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

@@ -308,8 +308,8 @@ export function CreateMediaModal({
               type="url"
               placeholder={
                 mode === "reel"
-                  ? "https://alma-link-mnit.vercel.app/reels/campus.mp4"
-                  : "https://alma-link-mnit.vercel.app/ads/iphone1.png"
+                  ? "https://linkup-mnit.vercel.app/reels/campus.mp4"
+                  : "https://linkup-mnit.vercel.app/ads/iphone1.png"
               }
               value={mediaUrl}
               onChange={(e) => {

@@ -142,7 +142,7 @@ class ChatMediaEditDeleteReplyTests(APITestCase):
     def test_photo_url_and_cloudinary_file_upload(self):
         img_msg = self.client.post(
             f"/api/v1/conversations/{self.cid}/messages/",
-            {"file_url": "https://alma-link-mnit.vercel.app/ads/iphone1.png", "kind": "image"},
+            {"file_url": "https://linkup-mnit.vercel.app/ads/iphone1.png", "kind": "image"},
             format="json",
         )
         self.assertEqual(img_msg.status_code, status.HTTP_201_CREATED)

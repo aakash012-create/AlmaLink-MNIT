@@ -1,4 +1,4 @@
-package `in`.almalink.mnit.almalink_mnit
+package `in`.linkup.mnit.linkup_mnit
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -42,13 +42,13 @@ import io.flutter.plugin.platform.PlatformViewFactory
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val CHANNEL_NAME = "in.almalink.mnit/webview"
-        private const val VIEW_TYPE = "in.almalink.mnit/app_webview"
+        private const val CHANNEL_NAME = "in.linkup.mnit/webview"
+        private const val VIEW_TYPE = "in.linkup.mnit/app_webview"
         private const val FILE_CHOOSER_REQUEST_CODE = 4201
         private const val AUDIO_PERMISSION_REQUEST_CODE = 4202
         private const val NOTIF_PERMISSION_REQUEST_CODE = 4203
         private const val NOTIF_CHANNEL_ID = "almalink_messages"
-        private const val BASE_WEB_ORIGIN = "https://alma-link-mnit.vercel.app"
+        private const val BASE_WEB_ORIGIN = "https://linkup-mnit.vercel.app"
     }
 
     private var methodChannel: MethodChannel? = null
@@ -350,7 +350,7 @@ private class AlmaLinkWebViewFactory(
         val params = args as? Map<*, *>
         val initialUrl = (params?.get("url") as? String)?.trim()
             ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-            ?: "https://alma-link-mnit.vercel.app"
+            ?: "https://linkup-mnit.vercel.app"
         val created = AlmaLinkWebView(activity, channel, initialUrl)
         onCreated(created)
         return created

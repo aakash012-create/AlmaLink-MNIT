@@ -2,7 +2,7 @@
 class AppConstants {
   static const String webAppUrl = String.fromEnvironment(
     'WEB_APP_URL',
-    defaultValue: 'https://alma-link-mnit.vercel.app',
+    defaultValue: 'https://linkup-mnit.vercel.app',
   );
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
