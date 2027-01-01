@@ -247,3 +247,73 @@ export interface ReelItem {
   is_bookmarked?: boolean;
   created_at: string;
 }
+
+export type StoryBgStyle = "sunset" | "indigo" | "ocean" | "emerald" | "berry" | "gold";
+
+export interface StoryItem {
+  id: string;
+  author_id: string;
+  author_name: string;
+  author_avatar_url?: string;
+  caption: string;
+  campus_spot: string;
+  bg_style: StoryBgStyle;
+  media_url: string;
+  is_viewed: boolean;
+  views_count: number;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface StoryGroup {
+  author_id: string;
+  author_name: string;
+  author_avatar_url?: string;
+  is_mine: boolean;
+  has_unseen: boolean;
+  latest_at: string;
+  stories: StoryItem[];
+}
+
+export interface PollOptionItem {
+  id: string;
+  text: string;
+  votes_count: number;
+  percentage: number;
+}
+
+export interface PollItem {
+  id: string;
+  conversation: string | null;
+  author_id: string;
+  author_name: string;
+  author_avatar_url?: string;
+  question: string;
+  is_active: boolean;
+  options: PollOptionItem[];
+  total_votes: number;
+  my_option_id: string | null;
+  created_at: string;
+}
+
+export type PingCategory = "hangout" | "ride" | "study" | "sports" | "canteen";
+
+export interface CampusPingItem {
+  id: string;
+  author_id: string;
+  author_name: string;
+  author_department: string;
+  author_avatar_url?: string;
+  category: PingCategory;
+  title: string;
+  location: string;
+  when_label: string;
+  max_people: number | null;
+  note: string;
+  joined_count: number;
+  is_joined: boolean;
+  is_full: boolean;
+  participants: { user_id: string; display_name: string; avatar_url?: string }[];
+  created_at: string;
+  expires_at: string;
+}

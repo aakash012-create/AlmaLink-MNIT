@@ -4,15 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Bookmark, CheckCircle2, Flag, Heart, ImagePlus, Maximize2,
-  MessageCircle, MessageSquare, Pencil, Plus, Search, Share2, Trash2, X,
+  BarChart2, Bookmark, CheckCircle2, Flag, Heart, ImagePlus, Maximize2,
+  MessageCircle, MessageSquare, Pencil, Plus, Search, Share2, Sparkles, Trash2, X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { Avatar } from "@/components/Avatar";
+import { CampusPingsBar, CreatePingModal } from "@/components/CampusPingsBar";
 import { CreateMediaModal } from "@/components/CreateMediaModal";
+import { CreatePollModal, PollCard } from "@/components/PollCard";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
-import type { AdItem, ConversationItem, FeedPost } from "@/lib/types";
+import { StoriesBar } from "@/components/StoriesBar";
+import type { AdItem, ConversationItem, FeedPost, PollItem } from "@/lib/types";
 import { optimizeImageUrl, optimizeVideoUrl } from "@/lib/mediaUrl";
 import { apiRequest, unwrapList } from "@/services/api";
 
@@ -288,6 +291,10 @@ export default function FeedPage() {
   const [editBody, setEditBody] = useState("");
   const [editTags, setEditTags] = useState("");
   const [lightboxUrl, setLightboxUrl] = useState("");
+  const [polls, setPolls] = useState<PollItem[]>([]);
+  const [showPollModal, setShowPollModal] = useState(false);
+  const [showPingModal, setShowPingModal] = useState(false);
+  const [pingsRefresh, setPingsRefresh] = useState(0);
   const likeSeqRef = useRef<Record<string, number>>({});
   const pendingLikesRef = useRef<Set<string>>(new Set());
   const bookmarkSeqRef = useRef<Record<string, number>>({});
@@ -375,6 +382,13 @@ export default function FeedPage() {
   }, [user, filter, debouncedSearch, activeTag]);
 
   useEffect(() => { loadPosts(); }, [loadPosts]);
+
+  useEffect(() => {
+    if (!user) return;
+    apiRequest<PollItem[]>("/polls/")
+      .then((list) => setPolls(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, [user]);
 
   async function toggleLike(id: string) {
     // Optimistic heart toggle for instant feedback (guarded against rapid taps & stale refreshes)
@@ -583,26 +597,72 @@ export default function FeedPage() {
         </div>
       </div>
 
-      {/* Clean Post & Message Bar */}
+      {/* 24-Hour Campus Stories Ring Bar */}
+      <StoriesBar onToast={notify} />
+
+      {/* Quick Actions: Post, Poll, Ping, Message */}
       <div className="card" style={{ padding: "12px 14px" }}>
-        <div className="row" style={{ gap: 10 }}>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <button
             type="button"
             className="btn btn-primary"
-            style={{ flex: 1, justifyContent: "center" }}
+            style={{ flex: 1, minWidth: 92, justifyContent: "center" }}
             onClick={() => setShowCreate(true)}
           >
-            <ImagePlus size={16} /> Post
+            <ImagePlus size={15} /> Post
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ flex: 1, minWidth: 84, justifyContent: "center" }}
+            onClick={() => setShowPollModal(true)}
+          >
+            <BarChart2 size={15} /> Poll
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ flex: 1, minWidth: 84, justifyContent: "center" }}
+            onClick={() => setShowPingModal(true)}
+          >
+            <Sparkles size={15} /> Ping
           </button>
           <Link
             href="/messages"
             className="btn"
-            style={{ flex: 1, justifyContent: "center" }}
+            style={{ flex: 1, minWidth: 92, justifyContent: "center" }}
           >
-            <MessageSquare size={16} /> Message
+            <MessageSquare size={15} /> Chat
           </Link>
         </div>
       </div>
+
+      {/* Live Campus Hangout / Ride-Share Pings */}
+      <CampusPingsBar
+        onToast={notify}
+        refreshSignal={pingsRefresh}
+        onOpenCreate={() => setShowPingModal(true)}
+      />
+
+      {/* Live Campus Polls */}
+      {polls.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {polls.slice(0, 3).map((poll) => (
+            <PollCard
+              key={poll.id}
+              poll={poll}
+              currentUserId={user?.id}
+              onVoteUpdated={(updated) =>
+                setPolls((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+              }
+              onDeleted={(pid) => {
+                setPolls((prev) => prev.filter((p) => p.id !== pid));
+                notify("Poll deleted.");
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       {toast && <div className="pill verified" style={{ alignSelf: "flex-start" }}>{toast}</div>}
       {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
@@ -710,6 +770,26 @@ export default function FeedPage() {
           onPostCreated={(created) => {
             setPosts((prev) => [created, ...prev]);
             notify("Post published!");
+          }}
+        />
+      )}
+
+      {showPollModal && (
+        <CreatePollModal
+          onClose={() => setShowPollModal(false)}
+          onCreated={(poll) => {
+            setPolls((prev) => [poll, ...prev]);
+            notify("Live poll published!");
+          }}
+        />
+      )}
+
+      {showPingModal && (
+        <CreatePingModal
+          onClose={() => setShowPingModal(false)}
+          onCreated={() => {
+            setPingsRefresh((n) => n + 1);
+            notify("Campus ping posted!");
           }}
         />
       )}

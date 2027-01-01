@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "apps.moderation",
     "apps.ads",
     "apps.reels",
+    "apps.campus_live",
 ]
 
 MIDDLEWARE = [

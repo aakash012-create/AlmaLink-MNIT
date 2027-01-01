@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  ArrowDown, ArrowLeft, Bell, BellOff, Check, CheckCheck, Copy, CornerUpLeft,
+  ArrowDown, ArrowLeft, BarChart2, Bell, BellOff, Check, CheckCheck, Copy, CornerUpLeft,
   Download, FileText, Film, Forward, ImagePlus, LogOut, Megaphone, MessageSquarePlus,
   Mic, Paperclip, Pause, Pencil, Pin, Play, Search, Send, Smile, Trash2, UserPlus, Users, X,
 } from "lucide-react";
@@ -30,8 +30,9 @@ function formatDateLabel(iso: string): string {
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { Avatar } from "@/components/Avatar";
+import { CreatePollModal, PollCard } from "@/components/PollCard";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
-import type { ChatMessage, ConversationItem, MemberProfile } from "@/lib/types";
+import type { ChatMessage, ConversationItem, MemberProfile, PollItem } from "@/lib/types";
 import { optimizeImageUrl, optimizeVideoUrl } from "@/lib/mediaUrl";
 import { notifyChatsUpdated } from "@/lib/phoneNotifications";
 import { apiRequest, unwrapList, wsChatUrl } from "@/services/api";
@@ -199,6 +200,9 @@ function ChatsContent() {
   const [typingUser, setTypingUser] = useState("");
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [chatToast, setChatToast] = useState("");
+  const [convPolls, setConvPolls] = useState<PollItem[]>([]);
+  const [showPollsDrawer, setShowPollsDrawer] = useState(false);
+  const [showCreatePoll, setShowCreatePoll] = useState(false);
 
   const flashToast = useCallback((msg: string) => {
     setChatToast(msg);
@@ -358,6 +362,16 @@ function ChatsContent() {
     setShowEmojiPicker(false);
     setReactPickerMsgId(null);
     setTypingUser("");
+    setShowPollsDrawer(false);
+
+    apiRequest<PollItem[]>(`/polls/?conversation=${activeId}`)
+      .then((list) => {
+        if (!alive) return;
+        const rows = Array.isArray(list) ? list : [];
+        setConvPolls(rows);
+        if (rows.length > 0) setShowPollsDrawer(true);
+      })
+      .catch(() => { if (alive) setConvPolls([]); });
 
     try {
       const ws = new WebSocket(wsChatUrl(activeId));
@@ -371,6 +385,8 @@ function ChatsContent() {
             event?: string;
             message?: ChatMessage;
             message_id?: string;
+            poll?: Omit<PollItem, "my_option_id"> & { my_option_id?: string | null };
+            poll_id?: string;
             actor_id?: string;
             actor_emoji?: string | null;
             reactions?: { emoji: string; count: number }[];
@@ -410,6 +426,23 @@ function ChatsContent() {
                 c.id === incoming.conversation_id ? { ...c, pinned_message: incoming.pinned_message ?? null } : c
               )
             );
+            return;
+          }
+          if (incoming.event === "poll_created" && incoming.poll) {
+            const np = { ...incoming.poll, my_option_id: incoming.poll.my_option_id ?? null } as PollItem;
+            setConvPolls((prev) => (prev.some((p) => p.id === np.id) ? prev : [np, ...prev]));
+            setShowPollsDrawer(true);
+            return;
+          }
+          if (incoming.event === "poll_updated" && incoming.poll) {
+            const up = incoming.poll;
+            setConvPolls((prev) =>
+              prev.map((p) => (p.id === up.id ? { ...up, my_option_id: p.my_option_id } : p))
+            );
+            return;
+          }
+          if (incoming.event === "poll_deleted" && incoming.poll_id) {
+            setConvPolls((prev) => prev.filter((p) => p.id !== incoming.poll_id));
             return;
           }
           if (incoming.event === "reaction") {
@@ -1354,6 +1387,42 @@ function ChatsContent() {
             </div>
           )}
 
+          {activeConv && convPolls.length > 0 && (
+            <div style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-soft)" }}>
+              <button
+                type="button"
+                onClick={() => setShowPollsDrawer((v) => !v)}
+                className="row-between"
+                style={{
+                  width: "100%", border: 0, background: "transparent", cursor: "pointer",
+                  padding: "6px 14px", fontSize: 12, fontWeight: 700, color: "var(--primary)",
+                }}
+              >
+                <span className="row" style={{ gap: 6 }}>
+                  <BarChart2 size={13} />
+                  <span>{convPolls.length} live {convPolls.length === 1 ? "poll" : "polls"}</span>
+                </span>
+                <span>{showPollsDrawer ? "Hide" : "Show"}</span>
+              </button>
+              {showPollsDrawer && (
+                <div style={{ padding: "0 12px 10px", display: "flex", flexDirection: "column", gap: 8, maxHeight: 240, overflowY: "auto" }}>
+                  {convPolls.map((poll) => (
+                    <PollCard
+                      key={poll.id}
+                      poll={poll}
+                      compact
+                      currentUserId={user?.id}
+                      onVoteUpdated={(updated) =>
+                        setConvPolls((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+                      }
+                      onDeleted={(pid) => setConvPolls((prev) => prev.filter((p) => p.id !== pid))}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {chatToast && (
             <div className="pill verified" style={{ position: "absolute", top: 62, left: "50%", transform: "translateX(-50%)", zIndex: 25 }}>
               {chatToast}
@@ -1742,6 +1811,16 @@ function ChatsContent() {
                       </div>
                     )}
                   </div>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={!activeId || uploadingVoice}
+                    onClick={() => setShowCreatePoll(true)}
+                    aria-label="Create poll"
+                    title="Create live poll"
+                  >
+                    <BarChart2 size={17} />
+                  </button>
                   <div style={{ position: "relative" }}>
                     <button
                       type="button"
@@ -1891,6 +1970,18 @@ function ChatsContent() {
             </button>
           </form>
         </div>
+      )}
+
+      {showCreatePoll && activeId && (
+        <CreatePollModal
+          conversationId={activeId}
+          onClose={() => setShowCreatePoll(false)}
+          onCreated={(poll) => {
+            setConvPolls((prev) => (prev.some((p) => p.id === poll.id) ? prev : [poll, ...prev]));
+            setShowPollsDrawer(true);
+            flashToast("Poll posted!");
+          }}
+        />
       )}
 
       {forwardingMsg && (

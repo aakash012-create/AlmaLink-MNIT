@@ -13,6 +13,11 @@ from apps.accounts.views import (
 from apps.ads.views import (
     ActiveAdsListView, AdClickView, AdImpressionView, AdminAdsDetailView, AdminAdsListCreateView,
 )
+from apps.campus_live.views import (
+    CampusPingDeleteView, CampusPingJoinToggleView, CampusPingListCreateView,
+    PollDeleteView, PollListCreateView, PollVoteView,
+    StoryDeleteView, StoryListCreateView, StoryMediaStreamView, StoryViewMarkView,
+)
 from apps.reels.views import (
     ReelBookmarkToggleView, ReelCommentDeleteView, ReelCommentListCreateView,
     ReelDetailView, ReelLikeToggleView, ReelListCreateView, ReelStreamView,
@@ -195,4 +200,16 @@ urlpatterns = [
     path("api/v1/reels/<uuid:pk>/bookmark/", ReelBookmarkToggleView.as_view()),
     path("api/v1/reels/<uuid:pk>/comments/", ReelCommentListCreateView.as_view()),
     path("api/v1/reels/comments/<uuid:pk>/", ReelCommentDeleteView.as_view()),
+
+    # Interactive Campus Live (24h Stories, Live Polls, Hangout/Ride-Share Pings)
+    path("api/v1/stories/", StoryListCreateView.as_view()),
+    path("api/v1/stories/<uuid:pk>/", StoryDeleteView.as_view()),
+    path("api/v1/stories/<uuid:pk>/media/", StoryMediaStreamView.as_view()),
+    path("api/v1/stories/<uuid:pk>/view/", StoryViewMarkView.as_view()),
+    path("api/v1/polls/", PollListCreateView.as_view()),
+    path("api/v1/polls/<uuid:pk>/", PollDeleteView.as_view()),
+    path("api/v1/polls/<uuid:pk>/vote/", PollVoteView.as_view()),
+    path("api/v1/pings/", CampusPingListCreateView.as_view()),
+    path("api/v1/pings/<uuid:pk>/", CampusPingDeleteView.as_view()),
+    path("api/v1/pings/<uuid:pk>/join/", CampusPingJoinToggleView.as_view()),
 ]
