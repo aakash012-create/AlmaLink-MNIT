@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Bookmark, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { readSwrCache, writeSwrCache } from "@/lib/swrCache";
 import type { OpportunityItem } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
 export default function OpportunitiesPage() {
   const { user } = useAuth();
   const [items, setItems] = useState<OpportunityItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [cat, setCat] = useState("all");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ title: "", organization: "", category: "internship", location: "", description: "", source_url: "", deadline: "" });
@@ -18,12 +20,24 @@ export default function OpportunitiesPage() {
 
   const load = useCallback(async () => {
     if (!user) return;
+    const cacheKey = `almalink_opps_${user.id}_${cat}`;
+    const cached = readSwrCache<OpportunityItem[]>(cacheKey);
+    if (cached) {
+      setItems(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const qs = cat !== "all" ? `?category=${cat}` : "";
       const data = await apiRequest<OpportunityItem[] | { results: OpportunityItem[] }>(`/opportunities/${qs}`);
-      setItems(unwrapList(data));
+      const rows = unwrapList(data);
+      setItems(rows);
+      writeSwrCache(cacheKey, rows);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load opportunities.");
+      if (!cached) setError(err instanceof Error ? err.message : "Failed to load opportunities.");
+    } finally {
+      setLoading(false);
     }
   }, [user, cat]);
 
@@ -114,7 +128,9 @@ export default function OpportunitiesPage() {
       {msg && <div className="pill verified" style={{ alignSelf: "flex-start" }}>{msg}</div>}
       {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
 
-      {items.length === 0 ? (
+      {loading ? (
+        <div className="card muted">Loading opportunities...</div>
+      ) : items.length === 0 ? (
         <div className="card muted" style={{ textAlign: "center", padding: 30 }}>No opportunities posted yet.</div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>

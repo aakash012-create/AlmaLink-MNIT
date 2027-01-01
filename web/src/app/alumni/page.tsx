@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, MapPin, MessageCircle } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { readSwrCache, writeSwrCache } from "@/lib/swrCache";
 import type { AlumniItem, ConversationItem } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
@@ -12,7 +13,9 @@ export default function AlumniPage() {
   const { user } = useAuth();
   const router = useRouter();
   const [alumni, setAlumni] = useState<AlumniItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
   const [location, setLocation] = useState("");
@@ -20,25 +23,54 @@ export default function AlumniPage() {
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
+  const isAlumni = user?.role === "alumni" || user?.verification_status === "verified_alumni";
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQ(q.trim()), 250);
+    return () => window.clearTimeout(t);
+  }, [q]);
+
   const load = useCallback(async () => {
     if (!user) return;
-    try {
-      const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
-      const [listRes, own] = await Promise.all([
-        apiRequest<AlumniItem[] | { results: AlumniItem[] }>(`/alumni/${qs}`),
-        apiRequest<AlumniItem>("/alumni/me/"),
-      ]);
-      setAlumni(unwrapList(listRes));
-      setCompany(own.current_company || "");
-      setRole(own.current_role || "");
-      setLocation(own.location || "");
-      setStory(own.career_story || "");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load alumni directory.");
+    const cacheKey = `almalink_alumni_${user.id}`;
+    const isFiltered = Boolean(debouncedQ);
+    let hadCache = false;
+    if (!isFiltered) {
+      const cached = readSwrCache<AlumniItem[]>(cacheKey);
+      if (cached) {
+        setAlumni(cached);
+        setLoading(false);
+        hadCache = true;
+      }
     }
-  }, [user, q]);
+    if (!hadCache) setLoading(true);
+    try {
+      const qs = debouncedQ ? `?q=${encodeURIComponent(debouncedQ)}` : "";
+      const listRes = await apiRequest<AlumniItem[] | { results: AlumniItem[] }>(`/alumni/${qs}`);
+      const rows = unwrapList(listRes);
+      setAlumni(rows);
+      if (!isFiltered) writeSwrCache(cacheKey, rows);
+    } catch (err) {
+      if (!hadCache) setError(err instanceof Error ? err.message : "Could not load alumni directory.");
+    } finally {
+      setLoading(false);
+    }
+  }, [user, debouncedQ]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Only fetch /alumni/me/ for actual alumni — never block students from seeing the directory.
+  useEffect(() => {
+    if (!user || !isAlumni) return;
+    apiRequest<AlumniItem>("/alumni/me/")
+      .then((own) => {
+        setCompany(own.current_company || "");
+        setRole(own.current_role || "");
+        setLocation(own.location || "");
+        setStory(own.career_story || "");
+      })
+      .catch(() => {});
+  }, [user, isAlumni]);
 
   async function saveCareer(e: React.FormEvent) {
     e.preventDefault();
@@ -77,8 +109,6 @@ export default function AlumniPage() {
       setError(err instanceof Error ? err.message : "Could not open chat.");
     }
   }
-
-  const isAlumni = user?.role === "alumni" || user?.verification_status === "verified_alumni";
 
   return (
     <AppShell>
@@ -125,7 +155,9 @@ export default function AlumniPage() {
         <input className="input" placeholder="Search alumni by name, company, role, or city..." value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
-      {alumni.length === 0 ? (
+      {loading ? (
+        <div className="card muted">Loading alumni...</div>
+      ) : alumni.length === 0 ? (
         <div className="card muted" style={{ textAlign: "center", padding: 30 }}>No alumni profiles match yet.</div>
       ) : (
         <div className="grid-2">

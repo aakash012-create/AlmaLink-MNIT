@@ -15,6 +15,7 @@ import {
   requestPhoneNotificationPermission,
   showPhoneNotification,
 } from "@/lib/phoneNotifications";
+import { readSwrCache, writeSwrCache } from "@/lib/swrCache";
 import { apiRequest, unwrapList } from "@/services/api";
 
 interface NotifRow {
@@ -37,10 +38,15 @@ export default function NotificationsPage() {
 
   const load = useCallback(async () => {
     if (!user) return;
+    const cacheKey = `almalink_notifs_${user.id}`;
+    const cached = readSwrCache<NotifRow[]>(cacheKey, 2 * 60 * 1000);
+    if (cached) setItems(cached);
     try {
-      setItems(unwrapList(await apiRequest<NotifRow[] | { results: NotifRow[] }>("/notifications/")));
+      const rows = unwrapList(await apiRequest<NotifRow[] | { results: NotifRow[] }>("/notifications/"));
+      setItems(rows);
+      writeSwrCache(cacheKey, rows);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load notifications.");
+      if (!cached) setError(err instanceof Error ? err.message : "Could not load notifications.");
     }
   }, [user]);
 

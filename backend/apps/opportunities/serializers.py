@@ -17,11 +17,17 @@ class OpportunitySerializer(serializers.ModelSerializer):
 
     def get_is_saved(self, obj: Opportunity) -> bool:
         req = self.context.get("request")
-        return bool(req and req.user.is_authenticated and obj.bookmarks.filter(user=req.user).exists())
+        if not req or not req.user.is_authenticated:
+            return False
+        uid = req.user.id
+        return any(bm.user_id == uid for bm in obj.bookmarks.all())
 
     def get_has_applied(self, obj: Opportunity) -> bool:
         req = self.context.get("request")
-        return bool(req and req.user.is_authenticated and obj.applications.filter(applicant=req.user).exists())
+        if not req or not req.user.is_authenticated:
+            return False
+        uid = req.user.id
+        return any(ap.applicant_id == uid for ap in obj.applications.all())
 
 
 class ApplicationSerializer(serializers.ModelSerializer):

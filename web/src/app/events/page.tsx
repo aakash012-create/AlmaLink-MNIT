@@ -4,23 +4,37 @@ import { useCallback, useEffect, useState } from "react";
 import { Calendar, MapPin } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { readSwrCache, writeSwrCache } from "@/lib/swrCache";
 import type { CampusEvent } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
 export default function EventsPage() {
   const { user } = useAuth();
   const [events, setEvents] = useState<CampusEvent[]>([]);
+  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ title: "", description: "", venue: "OAT, MNIT Jaipur", starts_at: "", capacity: "" });
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     if (!user) return;
+    const cacheKey = `almalink_events_${user.id}`;
+    const cached = readSwrCache<CampusEvent[]>(cacheKey);
+    if (cached) {
+      setEvents(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const data = await apiRequest<CampusEvent[] | { results: CampusEvent[] }>("/events/");
-      setEvents(unwrapList(data));
+      const rows = unwrapList(data);
+      setEvents(rows);
+      writeSwrCache(cacheKey, rows);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load events.");
+      if (!cached) setError(err instanceof Error ? err.message : "Could not load events.");
+    } finally {
+      setLoading(false);
     }
   }, [user]);
 
@@ -87,7 +101,9 @@ export default function EventsPage() {
 
       {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
 
-      {events.length === 0 ? (
+      {loading ? (
+        <div className="card muted">Loading events...</div>
+      ) : events.length === 0 ? (
         <div className="card muted" style={{ textAlign: "center", padding: 30 }}>No events scheduled yet.</div>
       ) : (
         <div className="grid-2">

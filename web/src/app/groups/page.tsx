@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { readSwrCache, writeSwrCache } from "@/lib/swrCache";
 import type { KnowledgeItem, LostFoundItem, MarketplaceItem, MemberProfile, MemoryItem, ProjectItem } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
@@ -38,20 +39,52 @@ export default function CampusModulesPage() {
   const load = useCallback(async () => {
     if (!user) return;
     setError("");
+    const cacheKey = `almalink_mod_${user.id}_${tab}`;
+    const cached = readSwrCache<unknown>(cacheKey);
+    if (cached) {
+      if (tab === "projects") setProjects(cached as ProjectItem[]);
+      if (tab === "marketplace") setListings(cached as MarketplaceItem[]);
+      if (tab === "lostfound") setLostFound(cached as LostFoundItem[]);
+      if (tab === "knowledge") setKnowledge(cached as KnowledgeItem[]);
+      if (tab === "memories") setMemories(cached as MemoryItem[]);
+      if (tab === "skills") setSkillsAgg(cached as [string, number][]);
+    }
     try {
-      if (tab === "projects") setProjects(unwrapList(await apiRequest<ProjectItem[] | { results: ProjectItem[] }>("/projects/")));
-      if (tab === "marketplace") setListings(unwrapList(await apiRequest<MarketplaceItem[] | { results: MarketplaceItem[] }>("/marketplace/")));
-      if (tab === "lostfound") setLostFound(unwrapList(await apiRequest<LostFoundItem[] | { results: LostFoundItem[] }>("/lost-found/")));
-      if (tab === "knowledge") setKnowledge(unwrapList(await apiRequest<KnowledgeItem[] | { results: KnowledgeItem[] }>("/knowledge/")));
-      if (tab === "memories") setMemories(unwrapList(await apiRequest<MemoryItem[] | { results: MemoryItem[] }>("/memories/")));
+      if (tab === "projects") {
+        const rows = unwrapList(await apiRequest<ProjectItem[] | { results: ProjectItem[] }>("/projects/"));
+        setProjects(rows);
+        writeSwrCache(cacheKey, rows);
+      }
+      if (tab === "marketplace") {
+        const rows = unwrapList(await apiRequest<MarketplaceItem[] | { results: MarketplaceItem[] }>("/marketplace/"));
+        setListings(rows);
+        writeSwrCache(cacheKey, rows);
+      }
+      if (tab === "lostfound") {
+        const rows = unwrapList(await apiRequest<LostFoundItem[] | { results: LostFoundItem[] }>("/lost-found/"));
+        setLostFound(rows);
+        writeSwrCache(cacheKey, rows);
+      }
+      if (tab === "knowledge") {
+        const rows = unwrapList(await apiRequest<KnowledgeItem[] | { results: KnowledgeItem[] }>("/knowledge/"));
+        setKnowledge(rows);
+        writeSwrCache(cacheKey, rows);
+      }
+      if (tab === "memories") {
+        const rows = unwrapList(await apiRequest<MemoryItem[] | { results: MemoryItem[] }>("/memories/"));
+        setMemories(rows);
+        writeSwrCache(cacheKey, rows);
+      }
       if (tab === "skills") {
         const users = unwrapList(await apiRequest<MemberProfile[] | { results: MemberProfile[] }>("/users/"));
         const counts = new Map<string, number>();
         users.forEach((u) => (u.skills || []).forEach((s) => counts.set(s, (counts.get(s) || 0) + 1)));
-        setSkillsAgg([...counts.entries()].sort((a, b) => b[1] - a[1]));
+        const agg = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+        setSkillsAgg(agg);
+        writeSwrCache(cacheKey, agg);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load module data.");
+      if (!cached) setError(err instanceof Error ? err.message : "Could not load module data.");
     }
   }, [user, tab]);
 

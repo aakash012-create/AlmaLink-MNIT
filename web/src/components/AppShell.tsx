@@ -19,6 +19,7 @@ import {
   showPhoneNotification,
   syncNativeFcmToken,
 } from "@/lib/phoneNotifications";
+import { writeSwrCache } from "@/lib/swrCache";
 import { apiRequest, unwrapList } from "@/services/api";
 
 const NAV_ITEMS = [
@@ -109,6 +110,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
         const nRes = await apiRequest<NotifSummary[] | { results: NotifSummary[] }>("/notifications/");
         if (!alive) return;
         const rows = unwrapList(nRes);
+        writeSwrCache(`almalink_notifs_${user.id}`, rows);
         const unread = rows.filter((n) => !n.read_at);
         const cnt = unread.length;
         setUnreadCount(cnt);
@@ -239,9 +241,13 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
       apiRequest<OpportunityItem[] | { results: OpportunityItem[] }>("/opportunities/"),
     ]).then(([uRes, eRes, oRes]) => {
       if (!alive) return;
+      const allEvents = eRes.status === "fulfilled" ? unwrapList(eRes.value) : null;
+      const allOpps = oRes.status === "fulfilled" ? unwrapList(oRes.value) : null;
+      if (allEvents) writeSwrCache(`almalink_events_${user.id}`, allEvents);
+      if (allOpps) writeSwrCache(`almalink_opps_${user.id}_all`, allOpps);
       const nextSuggested = uRes.status === "fulfilled" ? unwrapList(uRes.value).filter((m) => m.user_id !== user.id).slice(0, 3) : [];
-      const nextEvents = eRes.status === "fulfilled" ? unwrapList(eRes.value).slice(0, 2) : [];
-      const nextOpps = oRes.status === "fulfilled" ? unwrapList(oRes.value).slice(0, 2) : [];
+      const nextEvents = allEvents ? allEvents.slice(0, 2) : [];
+      const nextOpps = allOpps ? allOpps.slice(0, 2) : [];
       setSuggested(nextSuggested);
       setEvents(nextEvents);
       setOpps(nextOpps);

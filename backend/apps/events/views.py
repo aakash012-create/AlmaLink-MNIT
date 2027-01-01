@@ -8,7 +8,7 @@ from .models import Event, EventRegistration
 
 class EventSerializer(serializers.ModelSerializer):
     organizer_name = serializers.CharField(source="organizer.profile.display_name", read_only=True, default="")
-    registrations_count = serializers.IntegerField(source="registrations.count", read_only=True)
+    registrations_count = serializers.SerializerMethodField()
     is_registered = serializers.SerializerMethodField()
 
     class Meta:
@@ -16,9 +16,15 @@ class EventSerializer(serializers.ModelSerializer):
         fields = ("id", "organizer", "organizer_name", "title", "description", "venue", "starts_at", "ends_at", "capacity", "registrations_count", "is_registered", "created_at")
         read_only_fields = ("id", "organizer", "organizer_name", "created_at")
 
+    def get_registrations_count(self, obj: Event) -> int:
+        return len(obj.registrations.all())
+
     def get_is_registered(self, obj: Event) -> bool:
         req = self.context.get("request")
-        return bool(req and req.user.is_authenticated and obj.registrations.filter(user=req.user).exists())
+        if not req or not req.user.is_authenticated:
+            return False
+        uid = req.user.id
+        return any(r.user_id == uid for r in obj.registrations.all())
 
 
 class EventListCreateView(generics.ListCreateAPIView):
@@ -31,7 +37,7 @@ class EventListCreateView(generics.ListCreateAPIView):
         if cached is not None:
             return Response(cached)
         resp = super().list(request, *args, **kwargs)
-        cache.set(cache_key, resp.data, timeout=45)
+        cache.set(cache_key, resp.data, timeout=300)
         return resp
 
     def perform_create(self, serializer):

@@ -47,7 +47,7 @@ class AlumniDirectoryView(generics.ListAPIView):
         if cached is not None:
             return Response(cached)
         resp = super().list(request, *args, **kwargs)
-        cache.set(cache_key, resp.data, timeout=60)
+        cache.set(cache_key, resp.data, timeout=300)
         return resp
 
 

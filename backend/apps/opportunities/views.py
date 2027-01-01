@@ -13,7 +13,11 @@ class OpportunityListCreateView(generics.ListCreateAPIView):
     serializer_class = OpportunitySerializer
 
     def get_queryset(self):
-        qs = Opportunity.objects.select_related("creator__profile").filter(is_active=True)
+        qs = (
+            Opportunity.objects.select_related("creator__profile")
+            .prefetch_related("bookmarks", "applications")
+            .filter(is_active=True)
+        )
         cat = self.request.query_params.get("category")
         q = self.request.query_params.get("q", "").strip()
         saved = self.request.query_params.get("saved")
@@ -31,7 +35,7 @@ class OpportunityListCreateView(generics.ListCreateAPIView):
         if cached is not None:
             return Response(cached)
         resp = super().list(request, *args, **kwargs)
-        cache.set(cache_key, resp.data, timeout=45)
+        cache.set(cache_key, resp.data, timeout=300)
         return resp
 
     def perform_create(self, serializer):

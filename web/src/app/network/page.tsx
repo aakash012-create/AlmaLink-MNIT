@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Ban, CheckCircle2, MessageCircle, UserPlus } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { readSwrCache, writeSwrCache } from "@/lib/swrCache";
 import type { ConversationItem, MemberProfile } from "@/lib/types";
 import { apiRequest, unwrapList } from "@/services/api";
 
@@ -24,30 +25,55 @@ export default function NetworkPage() {
   const [connections, setConnections] = useState<ConnRow[]>([]);
   const [q, setQ] = useState("");
   const [dept, setDept] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [debouncedDept, setDebouncedDept] = useState("");
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedQ(q.trim());
+      setDebouncedDept(dept.trim());
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [q, dept]);
+
   const loadData = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
+    const cacheKey = `almalink_network_${user.id}`;
+    const isFiltered = Boolean(debouncedQ || debouncedDept);
+    let hadCache = false;
+    if (!isFiltered) {
+      const cached = readSwrCache<{ members: MemberProfile[]; connections: ConnRow[] }>(cacheKey);
+      if (cached) {
+        setMembers(cached.members);
+        setConnections(cached.connections);
+        setLoading(false);
+        hadCache = true;
+      }
+    }
+    if (!hadCache) setLoading(true);
     setError("");
     try {
       const params = new URLSearchParams();
-      if (q.trim()) params.set("q", q.trim());
-      if (dept) params.set("department", dept);
+      if (debouncedQ) params.set("q", debouncedQ);
+      if (debouncedDept) params.set("department", debouncedDept);
       const [uRes, cRes] = await Promise.all([
         apiRequest<MemberProfile[] | { results: MemberProfile[] }>(`/users/?${params.toString()}`),
         apiRequest<ConnRow[] | { results: ConnRow[] }>("/connections/"),
       ]);
-      setMembers(unwrapList(uRes).filter((m) => m.user_id !== user.id));
-      setConnections(unwrapList(cRes));
+      const nextMembers = unwrapList(uRes).filter((m) => m.user_id !== user.id);
+      const nextConns = unwrapList(cRes);
+      setMembers(nextMembers);
+      setConnections(nextConns);
+      if (!isFiltered) writeSwrCache(cacheKey, { members: nextMembers, connections: nextConns });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load directory.");
+      if (!hadCache) setError(err instanceof Error ? err.message : "Failed to load directory.");
     } finally {
       setLoading(false);
     }
-  }, [user, q, dept]);
+  }, [user, debouncedQ, debouncedDept]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
