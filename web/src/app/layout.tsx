@@ -37,7 +37,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   let apiOrigin = "https://almalink-mnit.onrender.com";
-  const rawApi = process.env.NEXT_PUBLIC_API_URL || "";
+  const rawApi = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || "";
   if (rawApi) {
     try {
       apiOrigin = new URL(rawApi).origin;

@@ -197,13 +197,13 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
     window.addEventListener(CHATS_UPDATED_EVENT, onChatsUpdated);
     document.addEventListener("visibilitychange", onVisibility);
 
-    // Poll every 8s when visible (and keep checking inside native Android APK even when briefly backgrounded).
+    // Poll every 20s on web (15s inside native Android APK) so backend stays responsive under load.
     const isNativeApp = isNativeAndroidNotifications();
     const pollTimer = window.setInterval(() => {
       if (!isNativeApp && document.visibilityState === "hidden") return;
       void fetchNotifications(true);
       void fetchUnreadChats();
-    }, isNativeApp ? 8_000 : 10_000);
+    }, isNativeApp ? 15_000 : 20_000);
 
     const cleanup = () => {
       alive = false;

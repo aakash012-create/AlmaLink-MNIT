@@ -30,7 +30,7 @@ class PostSerializer(serializers.ModelSerializer):
     author_department = serializers.CharField(source="author.profile.department", read_only=True, default="")
     author_avatar_url = serializers.SerializerMethodField()
     author_verification = serializers.CharField(source="author.verification_status", read_only=True)
-    likes_count = serializers.IntegerField(source="likes.count", read_only=True)
+    likes_count = serializers.SerializerMethodField()
     comments_count = serializers.SerializerMethodField()
     is_liked = serializers.SerializerMethodField()
     is_bookmarked = serializers.SerializerMethodField()
@@ -51,6 +51,10 @@ class PostSerializer(serializers.ModelSerializer):
 
     def get_author_avatar_url(self, obj: Post) -> str:
         return resolve_user_avatar_url(obj.author, request=self.context.get("request"))
+
+    def get_likes_count(self, obj: Post) -> int:
+        # Uses prefetched `likes` from PostListCreateView instead of issuing 1 SQL COUNT per post.
+        return len(obj.likes.all())
 
     def get_comments_count(self, obj: Post) -> int:
         # Uses prefetched `comments` from PostListCreateView instead of issuing 1 SQL COUNT per post.

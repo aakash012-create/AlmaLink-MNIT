@@ -127,6 +127,8 @@ class ConversationSerializer(serializers.ModelSerializer):
         )
 
     def get_unread_count(self, obj: Conversation) -> int:
+        if hasattr(obj, "_unread_count"):
+            return int(obj._unread_count or 0)
         req = self.context.get("request")
         me = getattr(req, "user", None)
         if not me or not me.is_authenticated:
@@ -167,11 +169,14 @@ class ConversationSerializer(serializers.ModelSerializer):
         return {"id": str(msg.id), "sender_name": sender_name, "body": snippet}
 
     def get_last_message(self, obj: Conversation):
-        prefetched = getattr(obj, "prefetched_messages", None)
-        if prefetched is not None:
-            msg = prefetched[0] if prefetched else None
+        if hasattr(obj, "_last_message"):
+            msg = obj._last_message
         else:
-            msg = obj.messages.select_related("sender__profile").prefetch_related("attachments").order_by("-created_at").first()
+            prefetched = getattr(obj, "prefetched_messages", None)
+            if prefetched is not None:
+                msg = prefetched[0] if prefetched else None
+            else:
+                msg = obj.messages.select_related("sender__profile").prefetch_related("attachments").order_by("-created_at").first()
         if not msg:
             return None
         if msg.is_deleted:

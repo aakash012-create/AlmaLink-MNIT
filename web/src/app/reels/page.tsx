@@ -24,6 +24,7 @@ function ReelCard({
   reel,
   isMine,
   isActive,
+  isNearby,
   muted,
   onToggleMute,
   onLike,
@@ -36,6 +37,7 @@ function ReelCard({
   reel: ReelItem;
   isMine: boolean;
   isActive: boolean;
+  isNearby: boolean;
   muted: boolean;
   onToggleMute: () => void;
   onLike: () => void;
@@ -64,6 +66,16 @@ function ReelCard({
       setPaused(true);
       setProgressPct(0);
     }
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        vid.pause();
+        setPaused(true);
+      } else if (isActive) {
+        vid.play().then(() => setPaused(false)).catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [isActive, broken, reel.playback_url]);
 
   useEffect(() => {
@@ -112,7 +124,7 @@ function ReelCard({
           playsInline
           loop
           muted={muted}
-          preload="auto"
+          preload={isActive ? "auto" : isNearby ? "metadata" : "none"}
           onClick={handleTap}
           onTimeUpdate={(e) => {
             const v = e.currentTarget;
@@ -615,6 +627,7 @@ export default function ReelsPage() {
                       reel={item.reel}
                       isMine={user?.id === item.reel.author_id}
                       isActive={idx === activeIndex}
+                      isNearby={Math.abs(idx - activeIndex) <= 1}
                       muted={muted}
                       onToggleMute={() => setMuted((m) => !m)}
                       onLike={() => toggleLike(item.reel.id)}

@@ -5,8 +5,9 @@ from urllib.parse import urlparse
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -75,7 +76,7 @@ def _is_platform_admin(user) -> bool:
     return bool(user and (user.is_superuser or getattr(user, "role", "") in ("admin", "moderator")))
 
 
-def ensure_broadcast_conversation() -> Conversation:
+def ensure_broadcast_conversation(user=None) -> Conversation:
     """Ensure the single All MNIT Broadcast channel exists and includes all active registered users."""
     conv = Conversation.objects.filter(is_broadcast=True).first()
     created = False
@@ -88,9 +89,23 @@ def ensure_broadcast_conversation() -> Conversation:
         )
         created = True
 
+    if user is not None and not created:
+        # Always guarantee the calling user is in Broadcast with 1 cheap check.
+        if not ConversationMember.objects.filter(conversation=conv, user=user).exists():
+            ConversationMember.objects.get_or_create(
+                conversation=conv,
+                user=user,
+                defaults={"accepted": True, "is_admin": _is_platform_admin(user)},
+            )
+
+    sync_key = f"broadcast_synced_{conv.id}"
+    if not created and cache.get(sync_key):
+        return conv
+
     active_count = User.objects.filter(is_active=True).count()
     member_count = ConversationMember.objects.filter(conversation=conv).count()
     if not created and member_count >= active_count:
+        cache.set(sync_key, True, 60)
         return conv
 
     active_users = User.objects.filter(is_active=True).only("id", "role", "is_superuser")
@@ -107,6 +122,7 @@ def ensure_broadcast_conversation() -> Conversation:
     ]
     if to_create:
         ConversationMember.objects.bulk_create(to_create, ignore_conflicts=True)
+    cache.set(sync_key, True, 60)
     return conv
 
 
@@ -178,21 +194,65 @@ class ConversationListCreateView(generics.ListCreateAPIView):
     serializer_class = ConversationSerializer
 
     def get_queryset(self):
-        ensure_broadcast_conversation()
-        recent_messages = Prefetch(
-            "messages",
-            queryset=Message.objects.select_related("sender__profile")
-            .prefetch_related("attachments")
-            .order_by("-created_at"),
-            to_attr="prefetched_messages",
+        ensure_broadcast_conversation(user=self.request.user)
+        last_msg_subquery = (
+            Message.objects.filter(conversation=OuterRef("pk"))
+            .order_by("-created_at")
+            .values("id")[:1]
         )
         return (
             Conversation.objects.filter(members__user=self.request.user)
+            .annotate(last_message_id=Subquery(last_msg_subquery))
             .select_related("pinned_message__sender__profile")
-            .prefetch_related("members__user__profile", "pinned_message__attachments", recent_messages)
+            .prefetch_related("members__user__profile", "pinned_message__attachments")
             .distinct()
             .order_by("-is_broadcast", "-updated_at")
         )
+
+    def _hydrate_conversation_summaries(self, convs):
+        """Attach _last_message and _unread_count in 2 small batched queries (no full-history load)."""
+        if not convs:
+            return
+        last_ids = [c.last_message_id for c in convs if getattr(c, "last_message_id", None)]
+        last_by_id = {}
+        if last_ids:
+            for m in Message.objects.filter(pk__in=last_ids).select_related("sender__profile").prefetch_related("attachments"):
+                last_by_id[m.id] = m
+
+        me_id = self.request.user.id
+        q_filter = Q()
+        has_cond = False
+        for c in convs:
+            c._last_message = last_by_id.get(getattr(c, "last_message_id", None))
+            me_member = next((m for m in c.members.all() if m.user_id == me_id), None)
+            if me_member:
+                cond = Q(conversation_id=c.id)
+                if me_member.last_read_at:
+                    cond &= Q(created_at__gt=me_member.last_read_at)
+                q_filter |= cond
+                has_cond = True
+
+        unread_by_conv = {}
+        if has_cond:
+            rows = (
+                Message.objects.filter(q_filter, is_deleted=False)
+                .exclude(sender_id=me_id)
+                .values("conversation_id")
+                .annotate(cnt=Count("id"))
+            )
+            unread_by_conv = {row["conversation_id"]: row["cnt"] for row in rows}
+        for c in convs:
+            c._unread_count = unread_by_conv.get(c.id, 0)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        items = list(page) if page is not None else list(queryset)
+        self._hydrate_conversation_summaries(items)
+        serializer = self.get_serializer(items, many=True)
+        if page is not None:
+            return self.get_paginated_response(serializer.data)
+        return Response(serializer.data)
 
     def create(self, request, *args, **kwargs):
         if request.data.get("is_group"):
@@ -667,7 +727,7 @@ class ConversationUnreadCountView(APIView):
     """Lightweight total unread message count across all conversations for nav badges."""
 
     def get(self, request):
-        ensure_broadcast_conversation()
+        ensure_broadcast_conversation(user=request.user)
         memberships = list(
             ConversationMember.objects.filter(user=request.user).values("conversation_id", "last_read_at")
         )

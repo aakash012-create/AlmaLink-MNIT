@@ -40,6 +40,7 @@ function FeedPostCard({
   post,
   currentUserId,
   isMine,
+  priority = false,
   commentsOpen,
   postComments,
   commentDraft,
@@ -60,6 +61,7 @@ function FeedPostCard({
   post: FeedPost;
   currentUserId?: string;
   isMine: boolean;
+  priority?: boolean;
   commentsOpen: boolean;
   postComments: PostComment[];
   commentDraft: string;
@@ -132,7 +134,9 @@ function FeedPostCard({
                 src={optimizeImageUrl(m.playback_url)}
                 alt={post.title || post.body || "Campus post"}
                 className="ig-media-item"
-                loading="lazy"
+                loading={priority ? "eager" : "lazy"}
+                decoding="async"
+                fetchPriority={priority ? "high" : "auto"}
               />
               <button
                 type="button"
@@ -726,6 +730,7 @@ export default function FeedPage() {
               post={p}
               currentUserId={user?.id}
               isMine={user?.id === p.author_id}
+              priority={idx < 2}
               commentsOpen={openCommentsId === p.id}
               postComments={comments[p.id] || []}
               commentDraft={commentDraft}
