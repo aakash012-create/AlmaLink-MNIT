@@ -334,3 +334,31 @@ class GroupChatTests(APITestCase):
         bc_msgs = self.client.get(f"/api/v1/conversations/{bc.id}/messages/")
         self.assertEqual(bc_msgs.status_code, status.HTTP_200_OK)
         self.assertEqual(len(bc_msgs.data), 85)
+
+    def test_reactions_pin_and_read_receipt(self):
+        self.client.force_authenticate(user=self.creator)
+        dm = self.client.post("/api/v1/conversations/", {"recipient_id": str(self.m1.id)}, format="json")
+        cid = dm.data["id"]
+        sent = self.client.post(f"/api/v1/conversations/{cid}/messages/", {"body": "Important notice"}, format="json")
+        mid = sent.data["id"]
+
+        # React toggles on, changes, and toggles off
+        r1 = self.client.post(f"/api/v1/conversations/{cid}/messages/{mid}/react/", {"emoji": "❤️"}, format="json")
+        self.assertEqual(r1.status_code, status.HTTP_200_OK)
+        self.assertEqual(r1.data["reactions"][0]["emoji"], "❤️")
+        self.assertEqual(r1.data["reactions"][0]["count"], 1)
+        r2 = self.client.post(f"/api/v1/conversations/{cid}/messages/{mid}/react/", {"emoji": "❤️"}, format="json")
+        self.assertEqual(r2.data["reactions"], [])
+
+        # Pin & unpin
+        p1 = self.client.post(f"/api/v1/conversations/{cid}/pin/", {"message_id": mid}, format="json")
+        self.assertEqual(p1.status_code, status.HTTP_200_OK)
+        self.assertEqual(p1.data["pinned_message"]["id"], mid)
+        p2 = self.client.post(f"/api/v1/conversations/{cid}/pin/", {"message_id": mid}, format="json")
+        self.assertIsNone(p2.data["pinned_message"])
+
+        # Mark read stores last_read_at
+        self.client.force_authenticate(user=self.m1)
+        read_res = self.client.post(f"/api/v1/conversations/{cid}/read/")
+        self.assertEqual(read_res.status_code, status.HTTP_200_OK)
+        self.assertIn("last_read_at", read_res.data)

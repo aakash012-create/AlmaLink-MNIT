@@ -14,6 +14,7 @@ from apps.ads.views import (
     ActiveAdsListView, AdClickView, AdImpressionView, AdminAdsDetailView, AdminAdsListCreateView,
 )
 from apps.reels.views import (
+    ReelBookmarkToggleView, ReelCommentDeleteView, ReelCommentListCreateView,
     ReelDetailView, ReelLikeToggleView, ReelListCreateView, ReelStreamView,
 )
 from apps.alumni.views import AlumniDirectoryView, OwnAlumniProfileView
@@ -36,8 +37,9 @@ from apps.mentorship.views import (
 )
 from apps.messaging.views import (
     ChatAttachmentStreamView, ConversationAcceptView, ConversationAddMembersView,
-    ConversationLeaveView, ConversationListCreateView, ConversationMessagesView,
-    ConversationMuteView, MessageDetailView,
+    ConversationLeaveView, ConversationListCreateView, ConversationMarkReadView,
+    ConversationMessagesView, ConversationMuteView, ConversationPinView,
+    MessageDetailView, MessageReactView,
 )
 from apps.moderation.views import (
     AuditLogListView, ReportActionView, ReportCreateView, ReportQueueView,
@@ -140,10 +142,13 @@ urlpatterns = [
     path("api/v1/conversations/attachments/<uuid:attachment_id>/", ChatAttachmentStreamView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/messages/", ConversationMessagesView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/messages/<uuid:message_id>/", MessageDetailView.as_view()),
+    path("api/v1/conversations/<uuid:conversation_id>/messages/<uuid:message_id>/react/", MessageReactView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/accept/", ConversationAcceptView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/members/", ConversationAddMembersView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/leave/", ConversationLeaveView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/mute/", ConversationMuteView.as_view()),
+    path("api/v1/conversations/<uuid:conversation_id>/pin/", ConversationPinView.as_view()),
+    path("api/v1/conversations/<uuid:conversation_id>/read/", ConversationMarkReadView.as_view()),
 
     # Notifications & FCM Device Tokens
     path("api/v1/notifications/", NotificationListView.as_view()),
@@ -182,4 +187,7 @@ urlpatterns = [
     path("api/v1/reels/<uuid:pk>/", ReelDetailView.as_view()),
     path("api/v1/reels/<uuid:pk>/stream/", ReelStreamView.as_view()),
     path("api/v1/reels/<uuid:pk>/like/", ReelLikeToggleView.as_view()),
+    path("api/v1/reels/<uuid:pk>/bookmark/", ReelBookmarkToggleView.as_view()),
+    path("api/v1/reels/<uuid:pk>/comments/", ReelCommentListCreateView.as_view()),
+    path("api/v1/reels/comments/<uuid:pk>/", ReelCommentDeleteView.as_view()),
 ]

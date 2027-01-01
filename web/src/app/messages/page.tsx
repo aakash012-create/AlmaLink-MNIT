@@ -3,10 +3,30 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  ArrowLeft, Bell, BellOff, Check, CornerUpLeft, Download, FileText, Film, ImagePlus,
-  LogOut, Megaphone, MessageSquarePlus, Mic, Paperclip, Pause, Pencil, Play, Search, Send, Trash2,
-  UserPlus, Users, X,
+  ArrowDown, ArrowLeft, Bell, BellOff, Check, CheckCheck, Copy, CornerUpLeft,
+  Download, FileText, Film, Forward, ImagePlus, LogOut, Megaphone, MessageSquarePlus,
+  Mic, Paperclip, Pause, Pencil, Pin, Play, Search, Send, Smile, Trash2, UserPlus, Users, X,
 } from "lucide-react";
+
+const REACTION_EMOJIS = ["❤️", "👍", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
+const COMPOSER_EMOJIS = [
+  "😀", "😂", "🤣", "😊", "😍", "🥰", "😎", "🤩",
+  "🙏", "👍", "👏", "🔥", "💯", "🎉", "❤️", "✨",
+  "😭", "😮", "🤔", "😅", "🤝", "✌️", "👌", "🎓",
+  "📚", "💻", "☕", "🍕", "🏏", "🚀", "🌟", "📌",
+];
+
+function formatDateLabel(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(d, now)) return "Today";
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (sameDay(d, yest)) return "Yesterday";
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
@@ -163,6 +183,25 @@ function ChatsContent() {
   const activePointerIdRef = useRef<number | null>(null);
   const activeIdRef = useRef<string | null>(activeId);
   const replyingToRef = useRef<ChatMessage | null>(replyingTo);
+  const msgScrollRef = useRef<HTMLDivElement | null>(null);
+  const typingTimerRef = useRef<number | null>(null);
+  const lastTypingSentRef = useRef<number>(0);
+
+  // Extra WhatsApp-style features state
+  const [showInChatSearch, setShowInChatSearch] = useState(false);
+  const [inChatQuery, setInChatQuery] = useState("");
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [reactPickerMsgId, setReactPickerMsgId] = useState<string | null>(null);
+  const [forwardingMsg, setForwardingMsg] = useState<ChatMessage | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState("");
+  const [typingUser, setTypingUser] = useState("");
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [chatToast, setChatToast] = useState("");
+
+  const flashToast = useCallback((msg: string) => {
+    setChatToast(msg);
+    window.setTimeout(() => setChatToast(""), 2000);
+  }, []);
 
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
   useEffect(() => { replyingToRef.current = replyingTo; }, [replyingTo]);
@@ -303,8 +342,15 @@ function ChatsContent() {
         if (!alive) return;
         setMessages(data);
         try { sessionStorage.setItem(msgCacheKey, JSON.stringify(data.slice(-120))); } catch {}
+        void apiRequest(`/conversations/${activeId}/read/`, { method: "POST" }).catch(() => {});
       })
       .catch((err) => { if (alive) setError(err instanceof Error ? err.message : "Could not load messages."); });
+
+    setShowInChatSearch(false);
+    setInChatQuery("");
+    setShowEmojiPicker(false);
+    setReactPickerMsgId(null);
+    setTypingUser("");
 
     try {
       const ws = new WebSocket(wsChatUrl(activeId));
@@ -314,7 +360,73 @@ function ChatsContent() {
       ws.onerror = () => { if (alive) setWsLive(false); };
       ws.onmessage = (evt) => {
         try {
-          const incoming = JSON.parse(evt.data) as { event?: string; message?: ChatMessage } & ChatMessage;
+          const incoming = JSON.parse(evt.data) as {
+            event?: string;
+            message?: ChatMessage;
+            message_id?: string;
+            actor_id?: string;
+            actor_emoji?: string | null;
+            reactions?: { emoji: string; count: number }[];
+            user_id?: string;
+            sender_name?: string;
+            last_read_at?: string;
+            conversation_id?: string;
+            pinned_message?: ConversationItem["pinned_message"];
+          } & ChatMessage;
+
+          if (incoming.event === "typing") {
+            if (incoming.user_id && incoming.user_id !== user.id) {
+              setTypingUser(incoming.sender_name || "Someone");
+              if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+              typingTimerRef.current = window.setTimeout(() => setTypingUser(""), 2600);
+            }
+            return;
+          }
+          if (incoming.event === "read" && incoming.user_id && incoming.last_read_at) {
+            setConvs((prev) =>
+              prev.map((c) =>
+                c.id === activeId
+                  ? {
+                      ...c,
+                      members: c.members.map((m) =>
+                        m.user_id === incoming.user_id ? { ...m, last_read_at: incoming.last_read_at } : m
+                      ),
+                    }
+                  : c
+              )
+            );
+            return;
+          }
+          if (incoming.event === "pinned" && incoming.conversation_id) {
+            setConvs((prev) =>
+              prev.map((c) =>
+                c.id === incoming.conversation_id ? { ...c, pinned_message: incoming.pinned_message ?? null } : c
+              )
+            );
+            return;
+          }
+          if (incoming.event === "reaction") {
+            const targetId = incoming.message_id || incoming.message?.id;
+            const rawReactions = incoming.reactions ?? incoming.message?.reactions;
+            if (!targetId || !rawReactions) return;
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.id !== targetId) return m;
+                const prevMineEmoji = m.reactions?.find((r) => r.mine)?.emoji;
+                const nextMineEmoji =
+                  incoming.actor_id === user.id ? incoming.actor_emoji ?? null : prevMineEmoji ?? null;
+                return {
+                  ...m,
+                  reactions: rawReactions.map((r) => ({
+                    emoji: r.emoji,
+                    count: r.count,
+                    mine: Boolean(nextMineEmoji && r.emoji === nextMineEmoji),
+                  })),
+                };
+              })
+            );
+            return;
+          }
           if (incoming.event === "updated" || incoming.event === "deleted") {
             const target = incoming.message;
             if (!target) return;
@@ -322,6 +434,7 @@ function ChatsContent() {
             loadConvs();
             return;
           }
+          setTypingUser("");
           setMessages((prev) => {
             if (prev.some((m) => m.id === incoming.id)) return prev;
             // Replace matching optimistic temp bubble cleanly when WebSocket echoes the saved message.
@@ -335,6 +448,9 @@ function ChatsContent() {
             }
             return [...prev, incoming];
           });
+          if (incoming.sender_id !== user.id) {
+            void apiRequest(`/conversations/${activeId}/read/`, { method: "POST" }).catch(() => {});
+          }
           loadConvs();
         } catch {
           // ignore malformed frame
@@ -790,6 +906,79 @@ function ChatsContent() {
   );
   const canSendInActive = !isBroadcast || isPlatformAdmin || Boolean(activeMyMember?.is_admin);
   const isGroupAdmin = Boolean(isGroup && (activeMyMember?.is_admin || activeConv?.created_by === user?.id));
+  const peerLastReadMs = activePeer?.last_read_at ? new Date(activePeer.last_read_at).getTime() : 0;
+
+  async function toggleReaction(msgId: string, emoji: string) {
+    if (!activeId) return;
+    setReactPickerMsgId(null);
+    try {
+      const updated = await apiRequest<ChatMessage>(
+        `/conversations/${activeId}/messages/${msgId}/react/`,
+        { method: "POST", body: JSON.stringify({ emoji }) }
+      );
+      setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add reaction.");
+    }
+  }
+
+  async function togglePinMessage(msgId: string | null) {
+    if (!activeId) return;
+    try {
+      const updated = await apiRequest<ConversationItem>(
+        `/conversations/${activeId}/pin/`,
+        { method: "POST", body: JSON.stringify({ message_id: msgId }) }
+      );
+      setConvs((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      flashToast(updated.pinned_message ? "Message pinned" : "Unpinned");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not pin message.");
+    }
+  }
+
+  async function copyMessageText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      flashToast("Copied!");
+    } catch {}
+  }
+
+  async function forwardMessageTo(targetConvId: string) {
+    if (!forwardingMsg) return;
+    const msg = forwardingMsg;
+    setForwardingMsg(null);
+    try {
+      const firstAtt = msg.attachments?.[0];
+      const payload: Record<string, string> = {};
+      if (msg.body) payload.body = msg.body;
+      if (firstAtt?.url) {
+        payload.file_url = firstAtt.url;
+        payload.kind = firstAtt.kind;
+      }
+      if (!payload.body && !payload.file_url) return;
+      await apiRequest(`/conversations/${targetConvId}/messages/`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      flashToast("Message forwarded!");
+      loadConvs();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not forward message.");
+    }
+  }
+
+  function emitTyping() {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < 1800) return;
+    lastTypingSentRef.current = now;
+    try { wsRef.current.send(JSON.stringify({ type: "typing" })); } catch {}
+  }
+
+  function jumpToMessage(messageId: string) {
+    const el = document.getElementById(`msg-${messageId}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
   const activeTitle = activeConv
     ? isBroadcast
       ? activeConv.name || "All MNIT Broadcast"
@@ -886,7 +1075,7 @@ function ChatsContent() {
             </div>
           </div>
 
-          <div style={{ flex: 1, overflowY: "auto", padding: 8 }}>
+          <div className="chat-list-scroll" style={{ padding: 8 }}>
             {showNewChat ? (
               filteredMembers.length === 0 ? (
                 <div className="muted" style={{ padding: 14, textAlign: "center" }}>No students or alumni found yet.</div>
@@ -1005,13 +1194,15 @@ function ChatsContent() {
                       {activeTitle}
                     </strong>
                     <div className="muted" style={{ fontSize: 11.5 }}>
-                      {isBroadcast
-                        ? `All registered members (${activeConv.members.length})${isMuted ? " · Muted" : ""}`
-                        : isGroup
-                          ? `${activeConv.members.length} members · ${wsLive ? "Live" : "Group chat"}${isMuted ? " · Muted" : ""}`
-                          : activeConv.is_request
-                            ? "Pending chat request"
-                            : `${wsLive ? "Real-time chat live" : "MNIT Jaipur Chat"}${isMuted ? " · Muted" : ""}`}
+                      {typingUser
+                        ? `${typingUser} is typing...`
+                        : isBroadcast
+                          ? `All registered members (${activeConv.members.length})${isMuted ? " · Muted" : ""}`
+                          : isGroup
+                            ? `${activeConv.members.length} members · ${wsLive ? "Live" : "Group chat"}${isMuted ? " · Muted" : ""}`
+                            : activeConv.is_request
+                              ? "Pending chat request"
+                              : `${wsLive ? "Real-time chat live" : "MNIT Jaipur Chat"}${isMuted ? " · Muted" : ""}`}
                     </div>
                   </div>
                 </div>
@@ -1020,6 +1211,18 @@ function ChatsContent() {
               )}
             </div>
             <div className="row" style={{ gap: 4 }}>
+              {activeConv && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => { setShowInChatSearch((v) => !v); setInChatQuery(""); }}
+                  aria-label="Search in chat"
+                  title="Search messages"
+                  style={{ padding: "5px 7px" }}
+                >
+                  <Search size={14} />
+                </button>
+              )}
               {activeConv && (
                 <button
                   type="button"
@@ -1085,6 +1288,50 @@ function ChatsContent() {
             </div>
           )}
 
+          {showInChatSearch && activeConv && (
+            <div className="row" style={{ padding: "7px 14px", borderBottom: "1px solid var(--border)", background: "var(--bg-soft)", gap: 8 }}>
+              <Search size={14} color="var(--muted)" />
+              <input
+                className="input"
+                autoFocus
+                style={{ padding: "6px 10px", fontSize: 12.5 }}
+                placeholder="Search messages in this chat..."
+                value={inChatQuery}
+                onChange={(e) => setInChatQuery(e.target.value)}
+              />
+              <button type="button" className="icon-btn" onClick={() => { setShowInChatSearch(false); setInChatQuery(""); }} aria-label="Close search">
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          {activeConv?.pinned_message && (
+            <div className="chat-pinned-bar">
+              <button
+                type="button"
+                onClick={() => jumpToMessage(activeConv.pinned_message!.id)}
+                style={{ border: 0, background: "transparent", color: "var(--ink)", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1, padding: 0 }}
+              >
+                <Pin size={13} color="var(--primary)" style={{ flexShrink: 0 }} />
+                <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <strong>{activeConv.pinned_message.sender_name}: </strong>
+                  {activeConv.pinned_message.body}
+                </span>
+              </button>
+              {(!isBroadcast || isPlatformAdmin || activeMyMember?.is_admin) && (
+                <button type="button" onClick={() => togglePinMessage(null)} style={{ border: 0, background: "transparent", cursor: "pointer", padding: 2, color: "var(--muted)" }} aria-label="Unpin message">
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
+
+          {chatToast && (
+            <div className="pill verified" style={{ position: "absolute", top: 62, left: "50%", transform: "translateX(-50%)", zIndex: 25 }}>
+              {chatToast}
+            </div>
+          )}
+
           {error && mobileShowThread && (
             <div style={{ padding: "6px 14px", background: "var(--warning-soft)", color: "var(--warning-ink)", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <span>{error}</span>
@@ -1095,10 +1342,13 @@ function ChatsContent() {
           )}
 
           <div
+            ref={msgScrollRef}
+            className="chat-messages-scroll"
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              setShowScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 220);
+            }}
             style={{
-              flex: 1,
-              minHeight: 0,
-              overflowY: "auto",
               padding: 16,
               display: "flex",
               flexDirection: "column",
@@ -1116,27 +1366,37 @@ function ChatsContent() {
             ) : messages.length === 0 ? (
               <div className="muted" style={{ margin: "auto" }}>No messages yet. Say hello!</div>
             ) : (
-              messages.map((m) => {
+              messages.map((m, idx) => {
                 const mine = m.sender_id === user?.id;
                 const deleted = Boolean(m.is_deleted);
                 const atts = (m.attachments || []).filter((a) => Boolean(a.url));
+                const prevDate = idx > 0 ? formatDateLabel(messages[idx - 1].created_at) : "";
+                const curDate = formatDateLabel(m.created_at);
+                const showDateSep = curDate !== prevDate;
+                const q = inChatQuery.trim().toLowerCase();
+                const matchesSearch = Boolean(q && !deleted && (m.body || "").toLowerCase().includes(q));
+                const msgTimeMs = new Date(m.created_at).getTime();
+                const isSeen = Boolean(!isGroup && !isBroadcast && mine && !m.id.startsWith("temp-") && peerLastReadMs >= msgTimeMs);
+                const reactions = m.reactions || [];
                 return (
                   <div
                     key={m.id}
+                    id={`msg-${m.id}`}
                     style={{
                       display: "flex",
                       flexDirection: "column",
                       alignItems: mine ? "flex-end" : "flex-start",
                     }}
                   >
+                    {showDateSep && <div className="chat-date-sep" style={{ alignSelf: "center" }}>{curDate}</div>}
                     <div
-                      className="chat-bubble"
+                      className={`chat-bubble${matchesSearch ? " chat-msg-match" : ""}`}
                       style={{
                         borderRadius: mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
                         background: mine ? "var(--primary)" : "var(--bg-elev)",
                         color: mine ? "var(--primary-ink)" : "var(--ink)",
                         border: mine ? "none" : "1px solid var(--border)",
-                        opacity: deleted ? 0.78 : 1,
+                        opacity: deleted ? 0.78 : (q && !matchesSearch ? 0.42 : 1),
                         maxWidth: "82%",
                       }}
                     >
@@ -1162,14 +1422,19 @@ function ChatsContent() {
                           {atts.map((a) => (
                             <div key={a.id} style={{ marginBottom: m.body ? 6 : 2 }}>
                               {a.kind === "image" ? (
-                                <a href={a.url} target="_blank" rel="noopener noreferrer">
+                                <button
+                                  type="button"
+                                  onClick={() => setLightboxUrl(optimizeImageUrl(a.url, 1600))}
+                                  style={{ border: 0, background: "transparent", padding: 0, cursor: "pointer", display: "block" }}
+                                  aria-label="Open photo"
+                                >
                                   <img
                                     src={optimizeImageUrl(a.url, 800)}
                                     alt={a.file_name || a.kind}
                                     loading="lazy"
                                     style={{ maxWidth: 240, maxHeight: 280, borderRadius: 10, display: "block", objectFit: "cover" }}
                                   />
-                                </a>
+                                </button>
                               ) : a.kind === "video" ? (
                                 <video
                                   src={optimizeVideoUrl(a.url)}
@@ -1215,18 +1480,80 @@ function ChatsContent() {
                         </>
                       )}
 
-                      <div style={{ fontSize: 10, opacity: 0.75, marginTop: 3, textAlign: "right" }}>
-                        {m.id.startsWith("temp-")
-                          ? "Sending..."
-                          : `${m.edited_at && !deleted ? "edited · " : ""}${new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
+                      <div style={{ fontSize: 10, opacity: 0.78, marginTop: 3, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 4 }}>
+                        {m.id.startsWith("temp-") ? (
+                          <span>Sending...</span>
+                        ) : (
+                          <>
+                            <span>
+                              {m.edited_at && !deleted ? "edited · " : ""}
+                              {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                            {mine && !deleted && (
+                              isSeen ? (
+                                <CheckCheck size={12} color="#60A5FA" aria-label="Seen" />
+                              ) : (
+                                <Check size={12} aria-label="Sent" />
+                              )
+                            )}
+                          </>
+                        )}
                       </div>
                     </div>
 
-                    {!deleted && (
-                      <div className="chat-msg-actions">
+                    {!deleted && reactions.length > 0 && (
+                      <div className="chat-reactions-row">
+                        {reactions.map((r) => (
+                          <button
+                            key={r.emoji}
+                            type="button"
+                            className={`chat-reaction-pill${r.mine ? " mine" : ""}`}
+                            onClick={() => toggleReaction(m.id, r.emoji)}
+                            title="Toggle reaction"
+                          >
+                            <span>{r.emoji}</span>
+                            <span>{r.count}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {!deleted && reactPickerMsgId === m.id && (
+                      <div className="chat-react-picker">
+                        {REACTION_EMOJIS.map((em) => (
+                          <button key={em} type="button" className="chat-emoji-btn" onClick={() => toggleReaction(m.id, em)}>
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {!deleted && !m.id.startsWith("temp-") && (
+                      <div className="chat-msg-actions" style={{ flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="chat-msg-action-btn"
+                          onClick={() => setReactPickerMsgId((id) => (id === m.id ? null : m.id))}
+                          title="React"
+                        >
+                          <Smile size={11} />
+                        </button>
                         {canSendInActive && (
                           <button type="button" className="chat-msg-action-btn" onClick={() => startReply(m)} title="Reply">
                             <CornerUpLeft size={11} /> Reply
+                          </button>
+                        )}
+                        {m.body && (
+                          <button type="button" className="chat-msg-action-btn" onClick={() => copyMessageText(m.body)} title="Copy">
+                            <Copy size={11} />
+                          </button>
+                        )}
+                        <button type="button" className="chat-msg-action-btn" onClick={() => setForwardingMsg(m)} title="Forward">
+                          <Forward size={11} />
+                        </button>
+                        {(!isBroadcast || isPlatformAdmin || activeMyMember?.is_admin) && (
+                          <button type="button" className="chat-msg-action-btn" onClick={() => togglePinMessage(m.id)} title="Pin">
+                            <Pin size={11} />
                           </button>
                         )}
                         {mine && (
@@ -1247,6 +1574,17 @@ function ChatsContent() {
             )}
             <div ref={endRef} />
           </div>
+
+          {showScrollBottom && activeId && (
+            <button
+              type="button"
+              className="chat-scroll-fab"
+              onClick={() => endRef.current?.scrollIntoView({ behavior: "smooth" })}
+              aria-label="Scroll to latest message"
+            >
+              <ArrowDown size={17} />
+            </button>
+          )}
 
           {/* Reply / Edit / Pending Attachment bars */}
           {replyingTo && (
@@ -1375,6 +1713,32 @@ function ChatsContent() {
                       </div>
                     )}
                   </div>
+                  <div style={{ position: "relative" }}>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      disabled={!activeId || uploadingVoice}
+                      onClick={() => { setShowEmojiPicker((v) => !v); setShowAttachMenu(false); }}
+                      aria-label="Emoji picker"
+                      title="Add emoji"
+                    >
+                      <Smile size={17} />
+                    </button>
+                    {showEmojiPicker && (
+                      <div className="chat-emoji-picker">
+                        {COMPOSER_EMOJIS.map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            className="chat-emoji-btn"
+                            onClick={() => { setDraft((d) => d + em); setShowEmojiPicker(false); }}
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <input
                     className="input"
                     disabled={!activeId || uploadingVoice}
@@ -1394,7 +1758,7 @@ function ChatsContent() {
                                   : "Type a message..."
                     }
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => { setDraft(e.target.value); emitTyping(); }}
                   />
                 </>
               )}
@@ -1497,6 +1861,59 @@ function ChatsContent() {
               Create Group ({selectedIds.length + 1} members)
             </button>
           </form>
+        </div>
+      )}
+
+      {forwardingMsg && (
+        <div className="ig-modal-backdrop" onClick={() => setForwardingMsg(null)}>
+          <div className="ig-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380 }}>
+            <div className="ig-modal-header">
+              <strong>Forward message to...</strong>
+              <button type="button" className="icon-btn" onClick={() => setForwardingMsg(null)} aria-label="Close">
+                <X size={15} />
+              </button>
+            </div>
+            <div className="ig-modal-body" style={{ maxHeight: 340, overflowY: "auto" }}>
+              {convs.filter((c) => !c.is_broadcast || isPlatformAdmin).map((c) => {
+                const label = c.is_broadcast
+                  ? c.name || "All MNIT Broadcast"
+                  : c.is_group
+                    ? c.name || "Group Chat"
+                    : c.members.find((m) => m.user_id !== user?.id)?.display_name || "Member";
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="btn"
+                    style={{ width: "100%", justifyContent: "space-between" }}
+                    onClick={() => forwardMessageTo(c.id)}
+                  >
+                    <span>{label}</span>
+                    <Forward size={14} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {lightboxUrl && (
+        <div className="lightbox-backdrop" onClick={() => setLightboxUrl("")}>
+          <div className="row" style={{ position: "fixed", top: 16, right: 16, gap: 8 }}>
+            <a href={lightboxUrl} download className="reels-top-btn" onClick={(e) => e.stopPropagation()} aria-label="Download photo">
+              <Download size={18} />
+            </a>
+            <button type="button" className="reels-top-btn" onClick={() => setLightboxUrl("")} aria-label="Close preview">
+              <X size={20} />
+            </button>
+          </div>
+          <img
+            src={lightboxUrl}
+            alt="Full photo"
+            style={{ maxWidth: "96vw", maxHeight: "88vh", borderRadius: 12, objectFit: "contain" }}
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
     </AppShell>

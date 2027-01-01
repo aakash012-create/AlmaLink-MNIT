@@ -2,18 +2,19 @@ import mimetypes
 import os
 import re
 
-from django.db.models import Count
+from django.db.models import Count, Prefetch
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions, status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from common.permissions import IsOwnerOrReadOnly
 from common.storage import upload_media_with_overflow
-from .models import Reel, ReelLike
-from .serializers import ReelSerializer
+from .models import Reel, ReelBookmark, ReelComment, ReelLike
+from .serializers import ReelCommentSerializer, ReelSerializer
 
 RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
 
@@ -35,11 +36,18 @@ class ReelListCreateView(generics.ListCreateAPIView):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_queryset(self):
-        return (
+        qs = (
             Reel.objects.select_related("author__profile")
-            .annotate(likes_count=Count("likes"))
+            .prefetch_related(
+                Prefetch("likes", to_attr="prefetched_likes"),
+                Prefetch("bookmarks", to_attr="prefetched_bookmarks"),
+            )
+            .annotate(likes_count=Count("likes", distinct=True), comments_count=Count("comments", distinct=True))
             .order_by("-created_at")
         )
+        if self.request.query_params.get("saved") == "true":
+            qs = qs.filter(bookmarks__user=self.request.user)
+        return qs
 
     def perform_create(self, serializer):
         upload = serializer.validated_data.get("video_file")
@@ -62,7 +70,14 @@ class ReelDetailView(generics.RetrieveDestroyAPIView):
     permission_classes = [permissions.IsAuthenticated, IsOwnerOrReadOnly]
 
     def get_queryset(self):
-        return Reel.objects.select_related("author__profile").annotate(likes_count=Count("likes"))
+        return (
+            Reel.objects.select_related("author__profile")
+            .prefetch_related(
+                Prefetch("likes", to_attr="prefetched_likes"),
+                Prefetch("bookmarks", to_attr="prefetched_bookmarks"),
+            )
+            .annotate(likes_count=Count("likes", distinct=True), comments_count=Count("comments", distinct=True))
+        )
 
     def perform_destroy(self, instance):
         if instance.video_file:
@@ -131,3 +146,33 @@ class ReelLikeToggleView(APIView):
         else:
             liked = True
         return Response({"liked": liked, "likes_count": reel.likes.count()}, status=status.HTTP_200_OK)
+
+
+class ReelBookmarkToggleView(APIView):
+    def post(self, request, pk):
+        reel = get_object_or_404(Reel, pk=pk)
+        bm, created = ReelBookmark.objects.get_or_create(reel=reel, user=request.user)
+        if not created:
+            bm.delete()
+        return Response({"bookmarked": created}, status=status.HTTP_200_OK)
+
+
+class ReelCommentListCreateView(generics.ListCreateAPIView):
+    serializer_class = ReelCommentSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return ReelComment.objects.select_related("author__profile").filter(reel_id=self.kwargs["pk"])
+
+    def perform_create(self, serializer):
+        reel = get_object_or_404(Reel, pk=self.kwargs["pk"])
+        serializer.save(reel=reel, author=self.request.user)
+
+
+class ReelCommentDeleteView(APIView):
+    def delete(self, request, pk):
+        comment = get_object_or_404(ReelComment.objects.select_related("reel"), pk=pk)
+        if comment.author_id != request.user.id and comment.reel.author_id != request.user.id:
+            raise PermissionDenied("You can only delete your own comments or comments on your reel.")
+        comment.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -39,6 +39,18 @@ class ChatConsumer(AsyncWebsocketConsumer):
             payload = json.loads(text_data)
         except json.JSONDecodeError:
             return
+        if not isinstance(payload, dict):
+            return
+        if payload.get("type") == "typing":
+            sender_name = await self._display_name(user.id)
+            await self.channel_layer.group_send(
+                self.group_name,
+                {
+                    "type": "chat.event",
+                    "message": {"event": "typing", "user_id": str(user.id), "sender_name": sender_name},
+                },
+            )
+            return
         body = (payload.get("body") or "").strip()
         if not body:
             return
@@ -59,6 +71,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def _is_member(self, conversation_id, user_id) -> bool:
         return ConversationMember.objects.filter(conversation_id=conversation_id, user_id=user_id).exists()
+
+    @database_sync_to_async
+    def _display_name(self, user_id) -> str:
+        from apps.profiles.models import Profile
+        profile = Profile.objects.filter(user_id=user_id).only("display_name").first()
+        return (profile.display_name if profile and profile.display_name else "Member")
 
     @database_sync_to_async
     def _save_message(self, conversation_id, user_id, body: str, reply_to_id=None):
@@ -146,6 +164,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "reply_to": str(reply_target.id) if reply_target else None,
             "reply_preview": reply_preview,
             "attachments": [],
+            "reactions": [],
             "edited_at": None,
             "is_deleted": False,
             "created_at": msg.created_at.isoformat(),

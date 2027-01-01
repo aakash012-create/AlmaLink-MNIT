@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Bookmark, CheckCircle2, Flag, Heart, ImagePlus,
-  MessageCircle, MessageSquare, Plus, Trash2,
+  Bookmark, CheckCircle2, Flag, Heart, ImagePlus, Maximize2,
+  MessageCircle, MessageSquare, Pencil, Plus, Search, Share2, Trash2, X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
@@ -34,30 +34,40 @@ const FILTER_TYPES = [
 
 function FeedPostCard({
   post,
+  currentUserId,
   isMine,
   commentsOpen,
   postComments,
   commentDraft,
   onLike,
   onMessageAuthor,
+  onShare,
+  onEdit,
+  onOpenLightbox,
   onBookmark,
   onToggleComments,
   onDraftChange,
   onSubmitComment,
+  onDeleteComment,
   onDelete,
   onReport,
 }: {
   post: FeedPost;
+  currentUserId?: string;
   isMine: boolean;
   commentsOpen: boolean;
   postComments: PostComment[];
   commentDraft: string;
   onLike: () => void;
   onMessageAuthor: () => void;
+  onShare: () => void;
+  onEdit: () => void;
+  onOpenLightbox: (url: string) => void;
   onBookmark: () => void;
   onToggleComments: () => void;
   onDraftChange: (v: string) => void;
   onSubmitComment: (e: React.FormEvent) => void;
+  onDeleteComment: (commentId: string) => void;
   onDelete: () => void;
   onReport: () => void;
 }) {
@@ -110,12 +120,30 @@ function FeedPostCard({
               className="ig-media-item"
             />
           ) : (
-            <img
-              src={optimizeImageUrl(m.playback_url)}
-              alt={post.title || post.body || "Campus post"}
-              className="ig-media-item"
-              loading="lazy"
-            />
+            <>
+              <img
+                src={optimizeImageUrl(m.playback_url)}
+                alt={post.title || post.body || "Campus post"}
+                className="ig-media-item"
+                loading="lazy"
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenLightbox(optimizeImageUrl(m.playback_url, 1600));
+                }}
+                aria-label="View full image"
+                style={{
+                  position: "absolute", right: 10, bottom: 10,
+                  width: 30, height: 30, borderRadius: "50%", border: 0,
+                  background: "rgba(0,0,0,0.52)", color: "#fff",
+                  display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
+                }}
+              >
+                <Maximize2 size={14} />
+              </button>
+            </>
           )}
           {heartBurst && (
             <div className="reel-heart-burst" aria-hidden="true">
@@ -138,6 +166,9 @@ function FeedPostCard({
             <MessageCircle size={22} />
             {post.comments_count > 0 && <span>{post.comments_count}</span>}
           </button>
+          <button type="button" className="ig-icon-action" onClick={onShare} aria-label="Share post" title="Share post">
+            <Share2 size={19} />
+          </button>
           {!isMine && (
             <button type="button" className="ig-icon-action" onClick={onMessageAuthor} aria-label="Message author">
               <MessageSquare size={20} />
@@ -147,9 +178,14 @@ function FeedPostCard({
         </div>
         <div className="row" style={{ gap: 4 }}>
           {isMine && (
-            <button type="button" className="ig-icon-action" onClick={onDelete} aria-label="Delete post">
-              <Trash2 size={17} />
-            </button>
+            <>
+              <button type="button" className="ig-icon-action" onClick={onEdit} aria-label="Edit post" title="Edit post">
+                <Pencil size={16} />
+              </button>
+              <button type="button" className="ig-icon-action" onClick={onDelete} aria-label="Delete post" title="Delete post">
+                <Trash2 size={17} />
+              </button>
+            </>
           )}
           <button type="button" className="ig-icon-action" onClick={onReport} aria-label="Report post">
             <Flag size={16} />
@@ -185,8 +221,20 @@ function FeedPostCard({
               <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>No comments yet.</div>
             ) : (
               postComments.map((c) => (
-                <div key={c.id} style={{ marginBottom: 6, fontSize: 13 }}>
-                  <strong>{c.author_name}: </strong><span>{c.body}</span>
+                <div key={c.id} className="row-between" style={{ marginBottom: 6, fontSize: 13, alignItems: "flex-start" }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <strong>{c.author_name}: </strong><span>{c.body}</span>
+                  </div>
+                  {(c.author_id === currentUserId || isMine) && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteComment(c.id)}
+                      aria-label="Delete comment"
+                      style={{ border: 0, background: "transparent", color: "var(--muted)", cursor: "pointer", padding: 2 }}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
                 </div>
               ))
             )}
@@ -219,6 +267,12 @@ export default function FeedPage() {
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<string, PostComment[]>>({});
   const [commentDraft, setCommentDraft] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [editingPost, setEditingPost] = useState<FeedPost | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [editTags, setEditTags] = useState("");
+  const [lightboxUrl, setLightboxUrl] = useState("");
 
   function notify(msg: string) {
     setToast(msg);
@@ -227,24 +281,31 @@ export default function FeedPage() {
 
   const loadPosts = useCallback(async () => {
     if (!user) return;
+    const trimmedQ = searchQuery.trim();
     const cacheKey = `almalink_feed_${user.id}_${filter}`;
     let hadCache = false;
-    try {
-      const raw = sessionStorage.getItem(cacheKey);
-      if (raw) {
-        const cached = JSON.parse(raw) as { posts: FeedPost[]; ads: AdItem[] };
-        if (Array.isArray(cached.posts) && cached.posts.length > 0) {
-          setPosts(cached.posts);
-          setAds(Array.isArray(cached.ads) ? cached.ads : []);
-          setLoading(false);
-          hadCache = true;
+    if (!trimmedQ) {
+      try {
+        const raw = sessionStorage.getItem(cacheKey);
+        if (raw) {
+          const cached = JSON.parse(raw) as { posts: FeedPost[]; ads: AdItem[] };
+          if (Array.isArray(cached.posts) && cached.posts.length > 0) {
+            setPosts(cached.posts);
+            setAds(Array.isArray(cached.ads) ? cached.ads : []);
+            setLoading(false);
+            hadCache = true;
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    }
     if (!hadCache) setLoading(true);
     setError("");
     try {
-      const qs = filter === "saved" ? "?bookmarked=true" : filter !== "all" ? `?post_type=${filter}` : "";
+      const params = new URLSearchParams();
+      if (filter === "saved") params.set("bookmarked", "true");
+      else if (filter !== "all") params.set("post_type", filter);
+      if (trimmedQ) params.set("q", trimmedQ);
+      const qs = params.toString() ? `?${params.toString()}` : "";
       const [data, adList] = await Promise.all([
         apiRequest<FeedPost[] | { results: FeedPost[] }>(`/posts/${qs}`),
         apiRequest<AdItem[]>("/ads/?placement=feed_inline").catch(() => []),
@@ -253,13 +314,15 @@ export default function FeedPage() {
       const nextAds = Array.isArray(adList) ? adList : [];
       setPosts(nextPosts);
       setAds(nextAds);
-      try { sessionStorage.setItem(cacheKey, JSON.stringify({ posts: nextPosts, ads: nextAds })); } catch {}
+      if (!trimmedQ) {
+        try { sessionStorage.setItem(cacheKey, JSON.stringify({ posts: nextPosts, ads: nextAds })); } catch {}
+      }
     } catch (err) {
       if (!hadCache) setError(err instanceof Error ? err.message : "Failed to load feed.");
     } finally {
       setLoading(false);
     }
-  }, [user, filter]);
+  }, [user, filter, searchQuery]);
 
   useEffect(() => { loadPosts(); }, [loadPosts]);
 
@@ -342,6 +405,62 @@ export default function FeedPage() {
     }
   }
 
+  async function sharePost(p: FeedPost) {
+    const shareUrl = `${window.location.origin}/feed`;
+    const shareText = `${p.title ? `${p.title} — ` : ""}${p.body || "Check out this post on LinkUp MNIT"}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "LinkUp MNIT Post", text: shareText, url: shareUrl });
+        return;
+      }
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+      notify("Post link copied!");
+    } catch {}
+  }
+
+  function openEditPost(p: FeedPost) {
+    setEditingPost(p);
+    setEditTitle(p.title || "");
+    setEditBody(p.body || "");
+    setEditTags((p.tags || []).join(", "));
+  }
+
+  async function saveEditPost(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingPost) return;
+    try {
+      const tags = editTags
+        .split(",")
+        .map((t) => t.trim().replace(/^#/, ""))
+        .filter(Boolean)
+        .slice(0, 12);
+      const updated = await apiRequest<FeedPost>(`/posts/${editingPost.id}/`, {
+        method: "PATCH",
+        body: JSON.stringify({ title: editTitle.trim(), body: editBody.trim(), tags }),
+      });
+      setPosts((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
+      setEditingPost(null);
+      notify("Post updated!");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update post.");
+    }
+  }
+
+  async function deleteComment(postId: string, commentId: string) {
+    try {
+      await apiRequest(`/comments/${commentId}/`, { method: "DELETE" });
+      setComments((prev) => ({
+        ...prev,
+        [postId]: (prev[postId] || []).filter((c) => c.id !== commentId),
+      }));
+      setPosts((prev) =>
+        prev.map((p) => (p.id === postId ? { ...p, comments_count: Math.max(0, p.comments_count - 1) } : p))
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete comment.");
+    }
+  }
+
   async function reportPost(id: string) {
     try {
       await apiRequest("/reports/", {
@@ -389,17 +508,33 @@ export default function FeedPage() {
       {toast && <div className="pill verified" style={{ alignSelf: "flex-start" }}>{toast}</div>}
       {error && <div className="pill pending" style={{ alignSelf: "flex-start" }}>{error}</div>}
 
-      <div className="row" style={{ flexWrap: "wrap" }}>
-        {FILTER_TYPES.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            onClick={() => setFilter(f.id)}
-            className={`btn btn-sm${filter === f.id ? " btn-primary" : ""}`}
-          >
-            {f.label}
-          </button>
-        ))}
+      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+        <div className="row" style={{ gap: 6, flexWrap: "wrap", flex: 1 }}>
+          {FILTER_TYPES.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className={`btn btn-sm${filter === f.id ? " btn-primary" : ""}`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <div className="row" style={{ gap: 6, background: "var(--bg-elev)", border: "1px solid var(--border)", padding: "5px 10px", borderRadius: 999, minWidth: 180 }}>
+          <Search size={14} color="var(--muted)" />
+          <input
+            style={{ border: 0, background: "transparent", outline: "none", fontSize: 12.5, color: "var(--ink)", width: "100%" }}
+            placeholder="Search posts..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button type="button" onClick={() => setSearchQuery("")} style={{ border: 0, background: "transparent", cursor: "pointer", padding: 0 }} aria-label="Clear search">
+              <X size={13} color="var(--muted)" />
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -414,16 +549,21 @@ export default function FeedPage() {
           <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <FeedPostCard
               post={p}
+              currentUserId={user?.id}
               isMine={user?.id === p.author_id}
               commentsOpen={openCommentsId === p.id}
               postComments={comments[p.id] || []}
               commentDraft={commentDraft}
               onLike={() => toggleLike(p.id)}
               onMessageAuthor={() => messageAuthor(p.author_id)}
+              onShare={() => sharePost(p)}
+              onEdit={() => openEditPost(p)}
+              onOpenLightbox={(url) => setLightboxUrl(url)}
               onBookmark={() => toggleBookmark(p.id)}
               onToggleComments={() => toggleComments(p.id)}
               onDraftChange={setCommentDraft}
               onSubmitComment={(e) => submitComment(p.id, e)}
+              onDeleteComment={(cid) => deleteComment(p.id, cid)}
               onDelete={() => deletePost(p.id)}
               onReport={() => reportPost(p.id)}
             />
@@ -456,6 +596,45 @@ export default function FeedPage() {
             notify("Post published!");
           }}
         />
+      )}
+
+      {editingPost && (
+        <div className="ig-modal-backdrop" onClick={() => setEditingPost(null)}>
+          <form className="ig-modal-card" onClick={(e) => e.stopPropagation()} onSubmit={saveEditPost}>
+            <div className="ig-modal-header">
+              <strong>Edit Post</strong>
+              <button type="button" className="icon-btn" onClick={() => setEditingPost(null)} aria-label="Close">
+                <X size={15} />
+              </button>
+            </div>
+            <div className="ig-modal-body">
+              <input className="input" placeholder="Title (optional)" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} maxLength={180} />
+              <textarea className="textarea" rows={4} placeholder="Caption..." value={editBody} onChange={(e) => setEditBody(e.target.value)} />
+              <input className="input" placeholder="Tags (comma-separated, e.g. VLTC, OAT)" value={editTags} onChange={(e) => setEditTags(e.target.value)} />
+              <button type="submit" className="btn btn-primary">Save Changes</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {lightboxUrl && (
+        <div className="lightbox-backdrop" onClick={() => setLightboxUrl("")}>
+          <button
+            type="button"
+            className="reels-top-btn"
+            style={{ position: "fixed", top: 16, right: 16 }}
+            onClick={() => setLightboxUrl("")}
+            aria-label="Close preview"
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Full preview"
+            style={{ maxWidth: "96vw", maxHeight: "88vh", borderRadius: 12, objectFit: "contain" }}
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
       )}
     </AppShell>
   );

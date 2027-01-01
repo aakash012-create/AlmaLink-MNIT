@@ -78,3 +78,24 @@ class FeedMediaPostTests(APITestCase):
         bad = SimpleUploadedFile("virus.exe", b"MZ", content_type="application/octet-stream")
         resp = self.client.post("/api/v1/posts/", {"media_file": bad}, format="multipart")
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_post_author_can_delete_others_comment(self):
+        commenter = User.objects.create_user(
+            email="commenter@mnit.ac.in", password="StrongPassword#2026", email_verified=True
+        )
+        outsider = User.objects.create_user(
+            email="outsider@mnit.ac.in", password="StrongPassword#2026", email_verified=True
+        )
+        post = self.client.post("/api/v1/posts/", {"body": "Campus event"}, format="json")
+        pid = post.data["id"]
+
+        self.client.force_authenticate(user=commenter)
+        comment = self.client.post(f"/api/v1/posts/{pid}/comments/", {"body": "Nice!"}, format="json")
+        self.assertEqual(comment.status_code, status.HTTP_201_CREATED)
+        cid = comment.data["id"]
+
+        self.client.force_authenticate(user=outsider)
+        self.assertEqual(self.client.delete(f"/api/v1/comments/{cid}/").status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.user)
+        self.assertEqual(self.client.delete(f"/api/v1/comments/{cid}/").status_code, status.HTTP_204_NO_CONTENT)

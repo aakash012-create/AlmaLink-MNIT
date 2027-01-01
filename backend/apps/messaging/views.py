@@ -21,7 +21,7 @@ from apps.connections.models import Block
 from apps.notifications.models import Notification
 from apps.notifications.push import send_push_to_users
 from common.storage import upload_media_with_overflow
-from .models import Attachment, Conversation, ConversationMember, Message
+from .models import Attachment, Conversation, ConversationMember, Message, MessageReaction
 from .serializers import ConversationSerializer, MessageSerializer
 
 RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
@@ -188,7 +188,8 @@ class ConversationListCreateView(generics.ListCreateAPIView):
         )
         return (
             Conversation.objects.filter(members__user=self.request.user)
-            .prefetch_related("members__user__profile", recent_messages)
+            .select_related("pinned_message__sender__profile")
+            .prefetch_related("members__user__profile", "pinned_message__attachments", recent_messages)
             .distinct()
             .order_by("-is_broadcast", "-updated_at")
         )
@@ -270,7 +271,7 @@ class ConversationMessagesView(APIView):
         if err:
             return err
         base_qs = conv.messages.select_related("sender__profile", "reply_to__sender__profile").prefetch_related(
-            "attachments", "reply_to__attachments"
+            "attachments", "reply_to__attachments", "reactions"
         )
         # Keep latest 80 messages on 1-to-1 DMs for fast loading; return full history for groups & All broadcast.
         if not conv.is_group and not conv.is_broadcast and request.query_params.get("all") != "1":
@@ -363,7 +364,7 @@ class ConversationMessagesView(APIView):
 
         msg = (
             Message.objects.select_related("sender__profile", "reply_to__sender__profile")
-            .prefetch_related("attachments", "reply_to__attachments")
+            .prefetch_related("attachments", "reply_to__attachments", "reactions")
             .get(pk=msg.id)
         )
         data = MessageSerializer(msg, context={"request": request}).data
@@ -386,7 +387,7 @@ class MessageDetailView(APIView):
             raise PermissionDenied("You are not a member of this conversation.")
         msg = (
             Message.objects.select_related("sender__profile", "reply_to__sender__profile")
-            .prefetch_related("attachments", "reply_to__attachments")
+            .prefetch_related("attachments", "reply_to__attachments", "reactions")
             .filter(pk=message_id, conversation_id=conversation_id)
             .first()
         )
@@ -574,3 +575,108 @@ class ConversationMuteView(APIView):
             member.is_muted = not member.is_muted
         member.save(update_fields=["is_muted"])
         return Response(ConversationSerializer(conv).data, status=status.HTTP_200_OK)
+
+
+ALLOWED_REACTIONS = {"❤️", "👍", "😂", "😮", "😢", "🙏", "🔥", "🎉"}
+
+
+class MessageReactView(APIView):
+    """Toggle or change a WhatsApp-style emoji reaction on a message (members only)."""
+
+    def post(self, request, conversation_id, message_id):
+        if not ConversationMember.objects.filter(conversation_id=conversation_id, user=request.user).exists():
+            raise PermissionDenied("You are not a member of this conversation.")
+        msg = (
+            Message.objects.select_related("sender__profile", "reply_to__sender__profile")
+            .prefetch_related("attachments", "reply_to__attachments", "reactions")
+            .filter(pk=message_id, conversation_id=conversation_id)
+            .first()
+        )
+        if not msg:
+            return Response({"detail": "Message not found."}, status=status.HTTP_404_NOT_FOUND)
+        if msg.is_deleted:
+            return Response({"detail": "Cannot react to a deleted message."}, status=status.HTTP_400_BAD_REQUEST)
+        emoji = (request.data.get("emoji") or "").strip()
+        if not emoji or len(emoji) > 16 or emoji not in ALLOWED_REACTIONS:
+            return Response({"detail": "Unsupported reaction emoji."}, status=status.HTTP_400_BAD_REQUEST)
+
+        existing = MessageReaction.objects.filter(message=msg, user=request.user).first()
+        actor_emoji = emoji
+        if existing and existing.emoji == emoji:
+            existing.delete()
+            actor_emoji = None
+        elif existing:
+            existing.emoji = emoji
+            existing.save(update_fields=["emoji"])
+        else:
+            MessageReaction.objects.create(message=msg, user=request.user, emoji=emoji)
+
+        msg = (
+            Message.objects.select_related("sender__profile", "reply_to__sender__profile")
+            .prefetch_related("attachments", "reply_to__attachments", "reactions")
+            .get(pk=msg.id)
+        )
+        data = MessageSerializer(msg, context={"request": request}).data
+        _broadcast_event(
+            conversation_id,
+            "chat.event",
+            {
+                "event": "reaction",
+                "message_id": str(msg.id),
+                "actor_id": str(request.user.id),
+                "actor_emoji": actor_emoji,
+                "reactions": [{"emoji": r["emoji"], "count": r["count"]} for r in data["reactions"]],
+            },
+        )
+        return Response(data, status=status.HTTP_200_OK)
+
+
+class ConversationPinView(APIView):
+    """Pin or unpin a message inside a DM, group, or broadcast (broadcast: admin only)."""
+
+    def post(self, request, conversation_id):
+        conv = Conversation.objects.filter(pk=conversation_id).first()
+        if not conv:
+            return Response({"detail": "Conversation not found."}, status=status.HTTP_404_NOT_FOUND)
+        member = ConversationMember.objects.filter(conversation=conv, user=request.user).first()
+        if not member:
+            raise PermissionDenied("You are not a member of this conversation.")
+        if conv.is_broadcast and not (_is_platform_admin(request.user) or member.is_admin):
+            raise PermissionDenied("Only admins can pin messages in All MNIT Broadcast.")
+
+        message_id = request.data.get("message_id")
+        if not message_id:
+            conv.pinned_message = None
+            conv.save(update_fields=["pinned_message", "updated_at"])
+        else:
+            target = Message.objects.filter(pk=message_id, conversation=conv, is_deleted=False).first()
+            if not target:
+                return Response({"detail": "Message not found."}, status=status.HTTP_404_NOT_FOUND)
+            conv.pinned_message = None if conv.pinned_message_id == target.id else target
+            conv.save(update_fields=["pinned_message", "updated_at"])
+
+        conv_data = ConversationSerializer(conv).data
+        _broadcast_event(
+            conversation_id,
+            "chat.event",
+            {"event": "pinned", "conversation_id": str(conv.id), "pinned_message": conv_data["pinned_message"]},
+        )
+        return Response(conv_data, status=status.HTTP_200_OK)
+
+
+class ConversationMarkReadView(APIView):
+    """Record caller's last_read_at timestamp for WhatsApp-style double-check read receipts."""
+
+    def post(self, request, conversation_id):
+        member = ConversationMember.objects.filter(conversation_id=conversation_id, user=request.user).first()
+        if not member:
+            raise PermissionDenied("You are not a member of this conversation.")
+        now = timezone.now()
+        member.last_read_at = now
+        member.save(update_fields=["last_read_at"])
+        _broadcast_event(
+            conversation_id,
+            "chat.event",
+            {"event": "read", "user_id": str(request.user.id), "last_read_at": now.isoformat()},
+        )
+        return Response({"last_read_at": now.isoformat()}, status=status.HTTP_200_OK)

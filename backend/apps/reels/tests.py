@@ -94,3 +94,29 @@ class ReelsUploadTests(APITestCase):
         )
         reel = Reel.objects.get(pk=created.data["id"])
         self.assertFalse(bool(reel.video_file))
+
+    def test_reel_comments_and_bookmark_saved_filter(self):
+        self.client.force_authenticate(user=self.student)
+        mp4 = SimpleUploadedFile("campus2.mp4", b"\x00\x00\x00\x18ftypmp42", content_type="video/mp4")
+        created = self.client.post("/api/v1/reels/", {"caption": "OAT night", "video_file": mp4}, format="multipart")
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        rid = created.data["id"]
+
+        # Bookmark / saved filter
+        self.client.force_authenticate(user=self.other)
+        bm = self.client.post(f"/api/v1/reels/{rid}/bookmark/")
+        self.assertEqual(bm.status_code, status.HTTP_200_OK)
+        self.assertTrue(bm.data["bookmarked"])
+        saved = self.client.get("/api/v1/reels/?saved=true")
+        self.assertEqual(saved.status_code, status.HTTP_200_OK)
+        rows = saved.data["results"] if isinstance(saved.data, dict) else saved.data
+        self.assertEqual(len(rows), 1)
+
+        # Comment create + delete by author
+        c = self.client.post(f"/api/v1/reels/{rid}/comments/", {"body": "Awesome shot!"}, format="json")
+        self.assertEqual(c.status_code, status.HTTP_201_CREATED)
+        cid = c.data["id"]
+        listed = self.client.get(f"/api/v1/reels/{rid}/comments/")
+        self.assertEqual(len(listed.data), 1)
+        self.assertEqual(self.client.delete(f"/api/v1/reels/comments/{cid}/").status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(len(self.client.get(f"/api/v1/reels/{rid}/comments/").data), 0)

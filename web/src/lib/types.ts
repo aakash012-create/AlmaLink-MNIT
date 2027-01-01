@@ -92,6 +92,12 @@ export interface OpportunityItem {
   has_applied: boolean;
 }
 
+export interface PinnedMessagePreview {
+  id: string;
+  sender_name: string;
+  body: string;
+}
+
 export interface ConversationItem {
   id: string;
   is_group?: boolean;
@@ -99,7 +105,8 @@ export interface ConversationItem {
   name?: string;
   created_by?: string | null;
   is_request: boolean;
-  members: { user_id: string; display_name: string; accepted: boolean; is_admin?: boolean; is_muted?: boolean }[];
+  pinned_message?: PinnedMessagePreview | null;
+  members: { user_id: string; display_name: string; accepted: boolean; is_admin?: boolean; is_muted?: boolean; last_read_at?: string | null }[];
   last_message: { sender_name: string; body: string; created_at: string } | null;
 }
 
@@ -120,6 +127,12 @@ export interface ReplyPreview {
   is_deleted: boolean;
 }
 
+export interface MessageReactionItem {
+  emoji: string;
+  count: number;
+  mine: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   sender_id: string;
@@ -128,6 +141,7 @@ export interface ChatMessage {
   reply_to?: string | null;
   reply_preview?: ReplyPreview | null;
   attachments?: ChatAttachment[];
+  reactions?: MessageReactionItem[];
   edited_at?: string | null;
   is_deleted?: boolean;
   created_at: string;
@@ -204,6 +218,15 @@ export interface AdItem {
   priority: number;
 }
 
+export interface ReelCommentItem {
+  id: string;
+  reel: string;
+  author_id: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+}
+
 export interface ReelItem {
   id: string;
   author_id: string;
@@ -214,6 +237,8 @@ export interface ReelItem {
   video_url: string;
   playback_url: string;
   likes_count: number;
+  comments_count?: number;
   is_liked: boolean;
+  is_bookmarked?: boolean;
   created_at: string;
 }

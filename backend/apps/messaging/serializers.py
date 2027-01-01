@@ -29,18 +29,32 @@ class MessageSerializer(serializers.ModelSerializer):
     body = serializers.SerializerMethodField()
     attachments = serializers.SerializerMethodField()
     reply_preview = serializers.SerializerMethodField()
+    reactions = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
         fields = (
             "id", "conversation", "sender_id", "sender_name", "body",
-            "reply_to", "reply_preview", "attachments",
+            "reply_to", "reply_preview", "attachments", "reactions",
             "edited_at", "is_deleted", "created_at",
         )
         read_only_fields = (
             "id", "conversation", "sender_id", "sender_name",
-            "reply_preview", "attachments", "edited_at", "is_deleted", "created_at",
+            "reply_preview", "attachments", "reactions", "edited_at", "is_deleted", "created_at",
         )
+
+    def get_reactions(self, obj: Message):
+        if obj.is_deleted:
+            return []
+        req = self.context.get("request")
+        me_id = req.user.id if req and getattr(req, "user", None) and req.user.is_authenticated else None
+        grouped: dict[str, dict] = {}
+        for r in obj.reactions.all():
+            bucket = grouped.setdefault(r.emoji, {"emoji": r.emoji, "count": 0, "mine": False})
+            bucket["count"] += 1
+            if me_id and r.user_id == me_id:
+                bucket["mine"] = True
+        return list(grouped.values())
 
     def get_body(self, obj: Message) -> str:
         return "" if obj.is_deleted else obj.body
@@ -87,19 +101,37 @@ class ConversationMemberSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ConversationMember
-        fields = ("user_id", "display_name", "accepted", "is_admin", "is_muted")
+        fields = ("user_id", "display_name", "accepted", "is_admin", "is_muted", "last_read_at")
 
 
 class ConversationSerializer(serializers.ModelSerializer):
     members = ConversationMemberSerializer(many=True, read_only=True)
     last_message = serializers.SerializerMethodField()
+    pinned_message = serializers.SerializerMethodField()
 
     class Meta:
         model = Conversation
         fields = (
             "id", "is_group", "is_broadcast", "name", "created_by",
-            "is_request", "members", "last_message", "updated_at",
+            "is_request", "pinned_message", "members", "last_message", "updated_at",
         )
+
+    def get_pinned_message(self, obj: Conversation):
+        msg = obj.pinned_message
+        if not msg or msg.is_deleted:
+            return None
+        sender_name = (
+            getattr(msg.sender.profile, "display_name", msg.sender.email)
+            if hasattr(msg.sender, "profile")
+            else msg.sender.email
+        )
+        snippet = msg.body.strip()[:140]
+        if not snippet:
+            first_att = msg.attachments.first()
+            snippet = {"image": "Photo", "video": "Video", "audio": "Voice message"}.get(
+                first_att.kind, first_att.file_name or "Attachment"
+            ) if first_att else "Message"
+        return {"id": str(msg.id), "sender_name": sender_name, "body": snippet}
 
     def get_last_message(self, obj: Conversation):
         prefetched = getattr(obj, "prefetched_messages", None)

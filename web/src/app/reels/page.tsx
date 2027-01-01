@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, ChevronDown, ChevronUp, Film, Heart, MapPin, MessageCircle,
-  Play, Plus, Trash2, Volume2, VolumeX,
+  ArrowLeft, Bookmark, ChevronDown, ChevronUp, Film, Heart, MapPin, MessageCircle,
+  MessageSquare, Play, Plus, Share2, Trash2, Volume2, VolumeX, X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { CreateMediaModal, type CreateMode } from "@/components/CreateMediaModal";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
-import type { AdItem, ConversationItem, ReelItem } from "@/lib/types";
+import type { AdItem, ConversationItem, ReelCommentItem, ReelItem } from "@/lib/types";
 import { optimizeVideoUrl } from "@/lib/mediaUrl";
 import { apiRequest, unwrapList } from "@/services/api";
 
@@ -26,6 +26,9 @@ function ReelCard({
   muted,
   onToggleMute,
   onLike,
+  onOpenComments,
+  onBookmark,
+  onShare,
   onChat,
   onDelete,
 }: {
@@ -35,6 +38,9 @@ function ReelCard({
   muted: boolean;
   onToggleMute: () => void;
   onLike: () => void;
+  onOpenComments: () => void;
+  onBookmark: () => void;
+  onShare: () => void;
   onChat: () => void;
   onDelete: () => void;
 }) {
@@ -43,6 +49,7 @@ function ReelCard({
   const [broken, setBroken] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [heartBurst, setHeartBurst] = useState(false);
+  const [expandedCaption, setExpandedCaption] = useState(false);
   const lastTapRef = useRef<number>(0);
 
   useEffect(() => {
@@ -130,21 +137,31 @@ function ReelCard({
       {/* Clean Instagram-style right action rail */}
       <div className="reel-actions">
         <button type="button" className="reel-action-btn" onClick={onLike} aria-label="Like">
-          <Heart size={29} strokeWidth={2} fill={reel.is_liked ? "#EF4444" : "none"} color={reel.is_liked ? "#EF4444" : "#fff"} />
+          <Heart size={28} strokeWidth={2} fill={reel.is_liked ? "#EF4444" : "none"} color={reel.is_liked ? "#EF4444" : "#fff"} />
           <span>{reel.likes_count}</span>
+        </button>
+        <button type="button" className="reel-action-btn" onClick={onOpenComments} aria-label="Comments">
+          <MessageCircle size={27} strokeWidth={2} color="#fff" />
+          <span>{reel.comments_count ?? 0}</span>
+        </button>
+        <button type="button" className="reel-action-btn" onClick={onBookmark} aria-label="Save reel">
+          <Bookmark size={26} strokeWidth={2} fill={reel.is_bookmarked ? "#fff" : "none"} color="#fff" />
+          <span>{reel.is_bookmarked ? "Saved" : "Save"}</span>
+        </button>
+        <button type="button" className="reel-action-btn" onClick={onShare} aria-label="Share reel">
+          <Share2 size={24} strokeWidth={2} color="#fff" />
         </button>
         {!isMine && (
           <button type="button" className="reel-action-btn" onClick={onChat} aria-label="Message creator">
-            <MessageCircle size={28} strokeWidth={2} color="#fff" />
-            <span>Chat</span>
+            <MessageSquare size={24} strokeWidth={2} color="#fff" />
           </button>
         )}
         <button type="button" className="reel-action-btn" onClick={onToggleMute} aria-label={muted ? "Unmute" : "Mute"}>
-          {muted ? <VolumeX size={26} color="#fff" /> : <Volume2 size={26} color="#fff" />}
+          {muted ? <VolumeX size={24} color="#fff" /> : <Volume2 size={24} color="#fff" />}
         </button>
         {isMine && (
           <button type="button" className="reel-action-btn" onClick={onDelete} aria-label="Delete">
-            <Trash2 size={24} color="#fff" />
+            <Trash2 size={22} color="#fff" />
           </button>
         )}
       </div>
@@ -175,7 +192,18 @@ function ReelCard({
           </div>
         </div>
         {reel.caption && (
-          <p style={{ margin: 0, fontSize: 13.5, color: "#fff", lineHeight: 1.38, textShadow: "0 1px 6px rgba(0,0,0,0.6)" }}>
+          <p
+            onClick={() => setExpandedCaption((v) => !v)}
+            style={{
+              margin: 0, fontSize: 13.5, color: "#fff", lineHeight: 1.38,
+              textShadow: "0 1px 6px rgba(0,0,0,0.6)", cursor: "pointer",
+              pointerEvents: "auto",
+              display: expandedCaption ? "block" : "-webkit-box",
+              WebkitLineClamp: expandedCaption ? undefined : 2,
+              WebkitBoxOrient: "vertical",
+              overflow: expandedCaption ? "visible" : "hidden",
+            }}
+          >
             {reel.caption}
           </p>
         )}
@@ -203,6 +231,10 @@ export default function ReelsPage() {
   const [msg, setMsg] = useState("");
   const [postCreatedNotice, setPostCreatedNotice] = useState(false);
   const [error, setError] = useState("");
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [commentsReel, setCommentsReel] = useState<ReelItem | null>(null);
+  const [commentsList, setCommentsList] = useState<ReelCommentItem[]>([]);
+  const [commentDraft, setCommentDraft] = useState("");
 
   // Lock body scroll on mobile while full-screen Reels stage is mounted
   useEffect(() => {
@@ -220,7 +252,7 @@ export default function ReelsPage() {
 
   const loadReels = useCallback(async () => {
     if (!user) return;
-    const cacheKey = `almalink_reels_${user.id}`;
+    const cacheKey = `almalink_reels_${user.id}${savedOnly ? "_saved" : ""}`;
     let hadCache = false;
     try {
       const raw = sessionStorage.getItem(cacheKey);
@@ -237,20 +269,21 @@ export default function ReelsPage() {
     if (!hadCache) setLoading(true);
     try {
       const [rRes, aRes] = await Promise.all([
-        apiRequest<ReelItem[] | { results: ReelItem[] }>("/reels/"),
+        apiRequest<ReelItem[] | { results: ReelItem[] }>(`/reels/${savedOnly ? "?saved=true" : ""}`),
         apiRequest<AdItem[]>("/ads/?placement=feed_inline").catch(() => []),
       ]);
       const nextReels = unwrapList(rRes);
       const nextAds = Array.isArray(aRes) ? aRes : [];
       setReels(nextReels);
       setAds(nextAds);
+      setActiveIndex(0);
       try { sessionStorage.setItem(cacheKey, JSON.stringify({ reels: nextReels, ads: nextAds })); } catch {}
     } catch (err) {
       if (!hadCache) setError(err instanceof Error ? err.message : "Could not load reels.");
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, savedOnly]);
 
   useEffect(() => { loadReels(); }, [loadReels]);
 
@@ -323,6 +356,73 @@ export default function ReelsPage() {
     }
   }
 
+  async function toggleBookmark(id: string) {
+    try {
+      const res = await apiRequest<{ bookmarked: boolean }>(`/reels/${id}/bookmark/`, { method: "POST" });
+      setReels((prev) => prev.map((r) => (r.id === id ? { ...r, is_bookmarked: res.bookmarked } : r)));
+      setMsg(res.bookmarked ? "Saved to your Reels" : "Removed from Saved");
+      setTimeout(() => setMsg(""), 2000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save reel.");
+    }
+  }
+
+  async function openComments(reel: ReelItem) {
+    setCommentsReel(reel);
+    setCommentsList([]);
+    try {
+      const list = await apiRequest<ReelCommentItem[]>(`/reels/${reel.id}/comments/`);
+      setCommentsList(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load comments.");
+    }
+  }
+
+  async function postReelComment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!commentsReel || !commentDraft.trim()) return;
+    try {
+      const c = await apiRequest<ReelCommentItem>(`/reels/${commentsReel.id}/comments/`, {
+        method: "POST",
+        body: JSON.stringify({ body: commentDraft.trim() }),
+      });
+      setCommentsList((prev) => [...prev, c]);
+      setReels((prev) =>
+        prev.map((r) => (r.id === commentsReel.id ? { ...r, comments_count: (r.comments_count ?? 0) + 1 } : r))
+      );
+      setCommentDraft("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not post comment.");
+    }
+  }
+
+  async function deleteReelComment(commentId: string) {
+    if (!commentsReel) return;
+    try {
+      await apiRequest(`/reels/comments/${commentId}/`, { method: "DELETE" });
+      setCommentsList((prev) => prev.filter((c) => c.id !== commentId));
+      setReels((prev) =>
+        prev.map((r) => (r.id === commentsReel.id ? { ...r, comments_count: Math.max(0, (r.comments_count ?? 0) - 1) } : r))
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete comment.");
+    }
+  }
+
+  async function shareReel(reel: ReelItem) {
+    const shareUrl = `${window.location.origin}/reels`;
+    const shareText = reel.caption || `Watch ${reel.author_name}'s reel on LinkUp MNIT`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "LinkUp MNIT Reel", text: shareText, url: shareUrl });
+        return;
+      }
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+      setMsg("Reel link copied!");
+      setTimeout(() => setMsg(""), 2000);
+    } catch {}
+  }
+
   async function deleteReel(id: string) {
     try {
       await apiRequest(`/reels/${id}/`, { method: "DELETE" });
@@ -359,6 +459,16 @@ export default function ReelsPage() {
               </strong>
             </div>
             <div className="row" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="reels-top-btn"
+                onClick={() => setSavedOnly((s) => !s)}
+                aria-label={savedOnly ? "Show all reels" : "Show saved reels"}
+                title={savedOnly ? "Showing saved reels" : "Saved reels"}
+                style={savedOnly ? { background: "var(--primary)", color: "var(--primary-ink)" } : undefined}
+              >
+                <Bookmark size={17} fill={savedOnly ? "currentColor" : "none"} />
+              </button>
               <button
                 type="button"
                 className="reels-top-btn"
@@ -415,6 +525,9 @@ export default function ReelsPage() {
                       muted={muted}
                       onToggleMute={() => setMuted((m) => !m)}
                       onLike={() => toggleLike(item.reel.id)}
+                      onOpenComments={() => openComments(item.reel)}
+                      onBookmark={() => toggleBookmark(item.reel.id)}
+                      onShare={() => shareReel(item.reel)}
                       onChat={() => chatAuthor(item.reel.author_id)}
                       onDelete={() => deleteReel(item.reel.id)}
                     />
@@ -425,6 +538,51 @@ export default function ReelsPage() {
                   )}
                 </div>
               ))}
+            </div>
+          )}
+
+          {commentsReel && (
+            <div className="reel-comments-sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="row-between" style={{ padding: "12px 14px", borderBottom: "1px solid var(--border)" }}>
+                <strong>Comments ({commentsList.length})</strong>
+                <button type="button" className="icon-btn" onClick={() => setCommentsReel(null)} aria-label="Close comments">
+                  <X size={15} />
+                </button>
+              </div>
+              <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "10px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+                {commentsList.length === 0 ? (
+                  <div className="muted" style={{ margin: "auto", textAlign: "center" }}>No comments yet. Start the conversation!</div>
+                ) : (
+                  commentsList.map((c) => (
+                    <div key={c.id} className="row-between" style={{ alignItems: "flex-start", gap: 8 }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <strong style={{ fontSize: 12.5 }}>{c.author_name}</strong>
+                        <div style={{ fontSize: 13 }}>{c.body}</div>
+                      </div>
+                      {(c.author_id === user?.id || commentsReel.author_id === user?.id) && (
+                        <button
+                          type="button"
+                          onClick={() => deleteReelComment(c.id)}
+                          aria-label="Delete comment"
+                          style={{ border: 0, background: "transparent", color: "var(--muted)", cursor: "pointer", padding: 4 }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+              <form onSubmit={postReelComment} className="row" style={{ padding: "10px 14px", borderTop: "1px solid var(--border)", gap: 8 }}>
+                <input
+                  className="input"
+                  placeholder="Add a comment..."
+                  value={commentDraft}
+                  onChange={(e) => setCommentDraft(e.target.value)}
+                  maxLength={500}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!commentDraft.trim()}>Post</button>
+              </form>
             </div>
           )}
         </div>

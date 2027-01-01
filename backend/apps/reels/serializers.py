@@ -3,11 +3,21 @@ from urllib.parse import urlparse
 
 from rest_framework import serializers
 
-from .models import Reel
+from .models import Reel, ReelComment
 
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov"}
 ALLOWED_VIDEO_CONTENT_TYPES = {"video/mp4", "video/webm", "video/quicktime"}
 MAX_REEL_BYTES = 25 * 1024 * 1024  # 25 MB
+
+
+class ReelCommentSerializer(serializers.ModelSerializer):
+    author_id = serializers.UUIDField(source="author.id", read_only=True)
+    author_name = serializers.CharField(source="author.profile.display_name", read_only=True, default="Member")
+
+    class Meta:
+        model = ReelComment
+        fields = ("id", "reel", "author_id", "author_name", "body", "created_at")
+        read_only_fields = ("id", "reel", "author_id", "author_name", "created_at")
 
 
 class ReelSerializer(serializers.ModelSerializer):
@@ -16,16 +26,23 @@ class ReelSerializer(serializers.ModelSerializer):
     author_department = serializers.CharField(source="author.profile.department", read_only=True, default="")
     playback_url = serializers.SerializerMethodField()
     likes_count = serializers.IntegerField(read_only=True)
+    comments_count = serializers.IntegerField(read_only=True, default=0)
     is_liked = serializers.SerializerMethodField()
+    is_bookmarked = serializers.SerializerMethodField()
 
     class Meta:
         model = Reel
         fields = (
             "id", "author_id", "author_name", "author_department",
             "caption", "campus_spot", "video_file", "video_url",
-            "playback_url", "likes_count", "is_liked", "created_at",
+            "playback_url", "likes_count", "comments_count",
+            "is_liked", "is_bookmarked", "created_at",
         )
-        read_only_fields = ("id", "author_id", "author_name", "author_department", "playback_url", "likes_count", "is_liked", "created_at")
+        read_only_fields = (
+            "id", "author_id", "author_name", "author_department",
+            "playback_url", "likes_count", "comments_count",
+            "is_liked", "is_bookmarked", "created_at",
+        )
         extra_kwargs = {"video_file": {"write_only": True, "required": False}}
 
     def get_playback_url(self, obj: Reel) -> str:
@@ -40,7 +57,20 @@ class ReelSerializer(serializers.ModelSerializer):
         user = getattr(request, "user", None)
         if not user or not user.is_authenticated:
             return False
+        prefetched = getattr(obj, "prefetched_likes", None)
+        if prefetched is not None:
+            return any(lk.user_id == user.id for lk in prefetched)
         return obj.likes.filter(user=user).exists()
+
+    def get_is_bookmarked(self, obj: Reel) -> bool:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated:
+            return False
+        prefetched = getattr(obj, "prefetched_bookmarks", None)
+        if prefetched is not None:
+            return any(bm.user_id == user.id for bm in prefetched)
+        return obj.bookmarks.filter(user=user).exists()
 
     def validate_video_url(self, value: str) -> str:
         if not value:
