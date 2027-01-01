@@ -8,9 +8,11 @@ import {
   LogOut, Menu, MessageSquare, Moon, Palette, Search, Settings, ShieldCheck, Sun, User, Users, X,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
+import { Avatar } from "@/components/Avatar";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { CampusEvent, MemberProfile, OpportunityItem, ThemeMode } from "@/lib/types";
 import {
+  CHATS_UPDATED_EVENT,
   NOTIF_UPDATED_EVENT,
   isNativeAndroidNotifications,
   registerNotificationServiceWorker,
@@ -52,6 +54,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
   const [events, setEvents] = useState<CampusEvent[]>([]);
   const [opps, setOpps] = useState<OpportunityItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [showRightRail, setShowRightRail] = useState(false);
 
   useEffect(() => {
@@ -74,6 +77,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
       setEvents([]);
       setOpps([]);
       setUnreadCount(0);
+      setUnreadChatCount(0);
       return;
     }
     let alive = true;
@@ -87,7 +91,18 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
     }
 
     const notifCacheKey = `almalink_notif_count_${user.id}`;
+    const chatUnreadCacheKey = `almalink_chat_unread_${user.id}`;
     const seenKey = `almalink_seen_notifs_${user.id}`;
+
+    const fetchUnreadChats = async () => {
+      try {
+        const cRes = await apiRequest<{ unread_count: number }>("/conversations/unread-count/");
+        if (!alive) return;
+        const cnt = typeof cRes?.unread_count === "number" ? cRes.unread_count : 0;
+        setUnreadChatCount(cnt);
+        try { sessionStorage.setItem(chatUnreadCacheKey, JSON.stringify({ count: cnt, ts: Date.now() })); } catch {}
+      } catch {}
+    };
 
     const fetchNotifications = async (allowPopup: boolean) => {
       try {
@@ -160,15 +175,26 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
         const parsed = JSON.parse(raw) as { count: number; ts: number };
         if (Date.now() - parsed.ts < 30_000) setUnreadCount(parsed.count);
       }
+      const rawChat = sessionStorage.getItem(chatUnreadCacheKey);
+      if (rawChat) {
+        const parsedChat = JSON.parse(rawChat) as { count: number; ts: number };
+        if (Date.now() - parsedChat.ts < 30_000) setUnreadChatCount(parsedChat.count);
+      }
     } catch {}
     // Check live immediately on mount (only pops if seenSet was already seeded — never spams on first login).
     void fetchNotifications(true);
+    void fetchUnreadChats();
 
     const onNotifUpdated = () => { void fetchNotifications(false); };
+    const onChatsUpdated = () => { void fetchUnreadChats(); };
     const onVisibility = () => {
-      if (document.visibilityState === "visible") void fetchNotifications(true);
+      if (document.visibilityState === "visible") {
+        void fetchNotifications(true);
+        void fetchUnreadChats();
+      }
     };
     window.addEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
+    window.addEventListener(CHATS_UPDATED_EVENT, onChatsUpdated);
     document.addEventListener("visibilitychange", onVisibility);
 
     // Poll every 8s when visible (and keep checking inside native Android APK even when briefly backgrounded).
@@ -176,6 +202,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
     const pollTimer = window.setInterval(() => {
       if (!isNativeApp && document.visibilityState === "hidden") return;
       void fetchNotifications(true);
+      void fetchUnreadChats();
     }, isNativeApp ? 8_000 : 10_000);
 
     const cleanup = () => {
@@ -183,6 +210,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
       window.__onAlmaLinkFcmToken = undefined;
       window.clearInterval(pollTimer);
       window.removeEventListener(NOTIF_UPDATED_EVENT, onNotifUpdated);
+      window.removeEventListener(CHATS_UPDATED_EVENT, onChatsUpdated);
       document.removeEventListener("visibilitychange", onVisibility);
     };
 
@@ -291,8 +319,8 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
           </Link>
           {user ? (
             <>
-              <Link href="/profile" className="icon-btn">
-                <User size={14} />
+              <Link href="/profile" className="icon-btn" style={{ gap: 6 }}>
+                <Avatar name={profile?.display_name || user.email} src={profile?.avatar_url} size={20} round />
                 <span className="user-label">{profile?.display_name?.split(" ")[0] || user.email.split("@")[0]}</span>
               </Link>
               <button type="button" onClick={handleSignOut} className="icon-btn" aria-label="Sign out" title="Sign out">
@@ -322,7 +350,10 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
             return (
               <Link key={href} href={href} className={`nav-item${active ? " active" : ""}`}>
                 <Icon size={17} />
-                <span>{label}</span>
+                <span style={{ flex: 1 }}>{label}</span>
+                {href === "/messages" && unreadChatCount > 0 && (
+                  <span className="unread-badge">{unreadChatCount > 99 ? "99+" : unreadChatCount}</span>
+                )}
               </Link>
             );
           })}
@@ -367,7 +398,7 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
             ) : (
               suggested.map((m) => (
                 <div key={m.id} className="row" style={{ marginBottom: 10 }}>
-                  <div className="avatar">{(m.display_name || "M").split(" ").map((s) => s[0]).join("").slice(0, 2)}</div>
+                  <Avatar name={m.display_name} src={m.avatar_url} size={36} round />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {m.display_name}
@@ -419,8 +450,11 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
         {MOBILE_NAV.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
           return (
-            <Link key={href} href={href} className={active ? "active" : ""} aria-label={label} title={label}>
+            <Link key={href} href={href} className={active ? "active" : ""} aria-label={label} title={label} style={{ position: "relative" }}>
               <Icon size={22} strokeWidth={active ? 2.4 : 1.9} />
+              {href === "/messages" && unreadChatCount > 0 && (
+                <span className="unread-badge floating">{unreadChatCount > 99 ? "99+" : unreadChatCount}</span>
+              )}
               <span>{label}</span>
             </Link>
           );
@@ -459,7 +493,10 @@ export function AppShell({ children, requireAuth = true }: { children: React.Rea
                 onClick={() => setMenuOpen(false)}
               >
                 <Icon size={17} />
-                <span>{label}</span>
+                <span style={{ flex: 1 }}>{label}</span>
+                {href === "/messages" && unreadChatCount > 0 && (
+                  <span className="unread-badge">{unreadChatCount > 99 ? "99+" : unreadChatCount}</span>
+                )}
               </Link>
             ))}
           </div>

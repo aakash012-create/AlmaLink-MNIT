@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { Avatar } from "@/components/Avatar";
 import { CreateMediaModal, type CreateMode } from "@/components/CreateMediaModal";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { AdItem, ConversationItem, ReelCommentItem, ReelItem } from "@/lib/types";
@@ -169,12 +170,13 @@ function ReelCard({
       {/* Bottom-left creator & caption */}
       <div className="reel-overlay-bottom">
         <div className="row" style={{ gap: 9, marginBottom: 6 }}>
-          <div
-            className="avatar"
-            style={{ width: 34, height: 34, borderRadius: "50%", background: "var(--primary)", color: "var(--primary-ink)", fontSize: 13, border: "1.5px solid rgba(255,255,255,0.85)" }}
-          >
-            {(reel.author_name || "M").slice(0, 1).toUpperCase()}
-          </div>
+          <Avatar
+            name={reel.author_name}
+            src={reel.author_avatar_url}
+            size={34}
+            round
+            style={{ background: "var(--primary)", color: "var(--primary-ink)", border: "1.5px solid rgba(255,255,255,0.85)" }}
+          />
           <div>
             <strong style={{ fontSize: 14.5, color: "#fff", textShadow: "0 1px 6px rgba(0,0,0,0.6)" }}>
               {reel.author_name}
@@ -224,6 +226,8 @@ export default function ReelsPage() {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const likeSeqRef = useRef<Record<string, number>>({});
   const pendingLikesRef = useRef<Set<string>>(new Set());
+  const bookmarkSeqRef = useRef<Record<string, number>>({});
+  const pendingBookmarksRef = useRef<Set<string>>(new Set());
 
   function syncReelsCache(nextReels: ReelItem[], adsOverride?: AdItem[]) {
     if (!user) return;
@@ -286,12 +290,19 @@ export default function ReelsPage() {
       const nextAds = Array.isArray(aRes) ? aRes : [];
       setReels((prev) => {
         const merged =
-          pendingLikesRef.current.size === 0
+          pendingLikesRef.current.size === 0 && pendingBookmarksRef.current.size === 0
             ? nextReels
             : nextReels.map((nr) => {
-                if (!pendingLikesRef.current.has(nr.id)) return nr;
+                const keepLike = pendingLikesRef.current.has(nr.id);
+                const keepBookmark = pendingBookmarksRef.current.has(nr.id);
+                if (!keepLike && !keepBookmark) return nr;
                 const local = prev.find((r) => r.id === nr.id);
-                return local ? { ...nr, is_liked: local.is_liked, likes_count: local.likes_count } : nr;
+                if (!local) return nr;
+                return {
+                  ...nr,
+                  ...(keepLike ? { is_liked: local.is_liked, likes_count: local.likes_count } : {}),
+                  ...(keepBookmark ? { is_bookmarked: local.is_bookmarked } : {}),
+                };
               });
         try { sessionStorage.setItem(cacheKey, JSON.stringify({ reels: merged, ads: nextAds })); } catch {}
         return merged;
@@ -411,13 +422,41 @@ export default function ReelsPage() {
   }
 
   async function toggleBookmark(id: string) {
+    const prevReel = reels.find((r) => r.id === id);
+    if (!prevReel) return;
+    const seq = (bookmarkSeqRef.current[id] || 0) + 1;
+    bookmarkSeqRef.current[id] = seq;
+    pendingBookmarksRef.current.add(id);
+    const optimistic = !prevReel.is_bookmarked;
+    setReels((prev) => {
+      const next = prev.map((r) => (r.id === id ? { ...r, is_bookmarked: optimistic } : r));
+      syncReelsCache(next);
+      return next;
+    });
+    setMsg(optimistic ? "Saved to your Reels" : "Removed from Saved");
+    setTimeout(() => setMsg(""), 2000);
     try {
       const res = await apiRequest<{ bookmarked: boolean }>(`/reels/${id}/bookmark/`, { method: "POST" });
-      setReels((prev) => prev.map((r) => (r.id === id ? { ...r, is_bookmarked: res.bookmarked } : r)));
-      setMsg(res.bookmarked ? "Saved to your Reels" : "Removed from Saved");
-      setTimeout(() => setMsg(""), 2000);
+      if (bookmarkSeqRef.current[id] === seq) {
+        setReels((prev) => {
+          const next = prev.map((r) => (r.id === id ? { ...r, is_bookmarked: res.bookmarked } : r));
+          syncReelsCache(next);
+          return next;
+        });
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save reel.");
+      if (bookmarkSeqRef.current[id] === seq) {
+        setReels((prev) => {
+          const next = prev.map((r) => (r.id === id ? { ...r, is_bookmarked: prevReel.is_bookmarked } : r));
+          syncReelsCache(next);
+          return next;
+        });
+        setError(err instanceof Error ? err.message : "Could not save reel.");
+      }
+    } finally {
+      if (bookmarkSeqRef.current[id] === seq) {
+        pendingBookmarksRef.current.delete(id);
+      }
     }
   }
 
@@ -464,7 +503,7 @@ export default function ReelsPage() {
   }
 
   async function shareReel(reel: ReelItem) {
-    const shareUrl = `${window.location.origin}/reels`;
+    const shareUrl = `${window.location.origin}/reels/${reel.id}`;
     const shareText = reel.caption || `Watch ${reel.author_name}'s reel on LinkUp MNIT`;
     try {
       if (navigator.share) {

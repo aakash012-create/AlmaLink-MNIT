@@ -16,6 +16,7 @@ export interface MemberProfile {
   bio: string;
   skills: string[];
   interests: string[];
+  avatar_url?: string;
   profile_visibility: "public" | "connections" | "private";
   role: UserRole;
   verification_status: VerificationStatus;
@@ -37,6 +38,7 @@ export interface FeedPost {
   author_id: string;
   author_name: string;
   author_department: string;
+  author_avatar_url?: string;
   author_verification: VerificationStatus;
   post_type: "update" | "question" | "opportunity" | "story" | "project";
   title: string;
@@ -106,7 +108,8 @@ export interface ConversationItem {
   created_by?: string | null;
   is_request: boolean;
   pinned_message?: PinnedMessagePreview | null;
-  members: { user_id: string; display_name: string; accepted: boolean; is_admin?: boolean; is_muted?: boolean; last_read_at?: string | null }[];
+  unread_count?: number;
+  members: { user_id: string; display_name: string; avatar_url?: string; accepted: boolean; is_admin?: boolean; is_muted?: boolean; last_read_at?: string | null }[];
   last_message: { sender_name: string; body: string; created_at: string } | null;
 }
 
@@ -137,6 +140,7 @@ export interface ChatMessage {
   id: string;
   sender_id: string;
   sender_name: string;
+  sender_avatar_url?: string;
   body: string;
   reply_to?: string | null;
   reply_preview?: ReplyPreview | null;
@@ -232,6 +236,7 @@ export interface ReelItem {
   author_id: string;
   author_name: string;
   author_department: string;
+  author_avatar_url?: string;
   caption: string;
   campus_spot: string;
   video_url: string;

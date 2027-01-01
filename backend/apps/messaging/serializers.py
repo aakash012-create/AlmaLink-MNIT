@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.profiles.serializers import resolve_user_avatar_url
 from .models import Attachment, Conversation, ConversationMember, Message
 
 
@@ -26,6 +27,7 @@ class AttachmentSerializer(serializers.ModelSerializer):
 class MessageSerializer(serializers.ModelSerializer):
     sender_id = serializers.UUIDField(source="sender.id", read_only=True)
     sender_name = serializers.CharField(source="sender.profile.display_name", read_only=True, default="Member")
+    sender_avatar_url = serializers.SerializerMethodField()
     body = serializers.SerializerMethodField()
     attachments = serializers.SerializerMethodField()
     reply_preview = serializers.SerializerMethodField()
@@ -34,14 +36,17 @@ class MessageSerializer(serializers.ModelSerializer):
     class Meta:
         model = Message
         fields = (
-            "id", "conversation", "sender_id", "sender_name", "body",
+            "id", "conversation", "sender_id", "sender_name", "sender_avatar_url", "body",
             "reply_to", "reply_preview", "attachments", "reactions",
             "edited_at", "is_deleted", "created_at",
         )
         read_only_fields = (
-            "id", "conversation", "sender_id", "sender_name",
+            "id", "conversation", "sender_id", "sender_name", "sender_avatar_url",
             "reply_preview", "attachments", "reactions", "edited_at", "is_deleted", "created_at",
         )
+
+    def get_sender_avatar_url(self, obj: Message) -> str:
+        return resolve_user_avatar_url(obj.sender, request=self.context.get("request"))
 
     def get_reactions(self, obj: Message):
         if obj.is_deleted:
@@ -98,23 +103,51 @@ class MessageSerializer(serializers.ModelSerializer):
 class ConversationMemberSerializer(serializers.ModelSerializer):
     user_id = serializers.UUIDField(source="user.id", read_only=True)
     display_name = serializers.CharField(source="user.profile.display_name", read_only=True, default="")
+    avatar_url = serializers.SerializerMethodField()
 
     class Meta:
         model = ConversationMember
-        fields = ("user_id", "display_name", "accepted", "is_admin", "is_muted", "last_read_at")
+        fields = ("user_id", "display_name", "avatar_url", "accepted", "is_admin", "is_muted", "last_read_at")
+
+    def get_avatar_url(self, obj: ConversationMember) -> str:
+        return resolve_user_avatar_url(obj.user, request=self.context.get("request"))
 
 
 class ConversationSerializer(serializers.ModelSerializer):
     members = ConversationMemberSerializer(many=True, read_only=True)
     last_message = serializers.SerializerMethodField()
     pinned_message = serializers.SerializerMethodField()
+    unread_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Conversation
         fields = (
             "id", "is_group", "is_broadcast", "name", "created_by",
-            "is_request", "pinned_message", "members", "last_message", "updated_at",
+            "is_request", "pinned_message", "unread_count", "members", "last_message", "updated_at",
         )
+
+    def get_unread_count(self, obj: Conversation) -> int:
+        req = self.context.get("request")
+        me = getattr(req, "user", None)
+        if not me or not me.is_authenticated:
+            return 0
+        me_member = next((m for m in obj.members.all() if m.user_id == me.id), None)
+        if not me_member:
+            return 0
+        last_read = me_member.last_read_at
+        prefetched = getattr(obj, "prefetched_messages", None)
+        if prefetched is not None:
+            return sum(
+                1
+                for msg in prefetched
+                if not msg.is_deleted
+                and msg.sender_id != me.id
+                and (last_read is None or msg.created_at > last_read)
+            )
+        qs = obj.messages.filter(is_deleted=False).exclude(sender_id=me.id)
+        if last_read is not None:
+            qs = qs.filter(created_at__gt=last_read)
+        return qs.count()
 
     def get_pinned_message(self, obj: Conversation):
         msg = obj.pinned_message

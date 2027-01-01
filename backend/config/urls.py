@@ -39,7 +39,7 @@ from apps.messaging.views import (
     ChatAttachmentStreamView, ConversationAcceptView, ConversationAddMembersView,
     ConversationLeaveView, ConversationListCreateView, ConversationMarkReadView,
     ConversationMessagesView, ConversationMuteView, ConversationPinView,
-    MessageDetailView, MessageReactView,
+    ConversationUnreadCountView, MessageDetailView, MessageReactView,
 )
 from apps.moderation.views import (
     AuditLogListView, ReportActionView, ReportCreateView, ReportQueueView,
@@ -51,7 +51,9 @@ from apps.opportunities.views import (
     OpportunityApplyView, OpportunityBookmarkToggleView,
     OpportunityDetailView, OpportunityListCreateView,
 )
-from apps.profiles.views import OwnProfileView, PublicProfileDetailView, UserDirectoryView
+from apps.profiles.views import (
+    OwnAvatarUploadView, OwnProfileView, ProfileAvatarStreamView, PublicProfileDetailView, UserDirectoryView,
+)
 from apps.projects.views import ProjectApplyView, ProjectListCreateView
 from apps.verification.views import (
     ReviewVerificationView, SubmitVerificationView, VerificationQueueView,
@@ -97,6 +99,8 @@ urlpatterns = [
 
     # Profiles & Directory
     path("api/v1/profile/me/", OwnProfileView.as_view()),
+    path("api/v1/profile/me/avatar/", OwnAvatarUploadView.as_view()),
+    path("api/v1/profile/<uuid:user_id>/avatar/", ProfileAvatarStreamView.as_view()),
     path("api/v1/users/", UserDirectoryView.as_view()),
     path("api/v1/users/<uuid:user_id>/", PublicProfileDetailView.as_view()),
 
@@ -139,6 +143,7 @@ urlpatterns = [
 
     # Messaging (1-to-1 DMs & Group Chats)
     path("api/v1/conversations/", ConversationListCreateView.as_view()),
+    path("api/v1/conversations/unread-count/", ConversationUnreadCountView.as_view()),
     path("api/v1/conversations/attachments/<uuid:attachment_id>/", ChatAttachmentStreamView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/messages/", ConversationMessagesView.as_view()),
     path("api/v1/conversations/<uuid:conversation_id>/messages/<uuid:message_id>/", MessageDetailView.as_view()),

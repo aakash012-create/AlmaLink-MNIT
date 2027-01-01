@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { Avatar } from "@/components/Avatar";
 import { CreateMediaModal } from "@/components/CreateMediaModal";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { AdItem, ConversationItem, FeedPost } from "@/lib/types";
@@ -49,6 +50,7 @@ function FeedPostCard({
   onDraftChange,
   onSubmitComment,
   onDeleteComment,
+  onSelectTag,
   onDelete,
   onReport,
 }: {
@@ -68,6 +70,7 @@ function FeedPostCard({
   onDraftChange: (v: string) => void;
   onSubmitComment: (e: React.FormEvent) => void;
   onDeleteComment: (commentId: string) => void;
+  onSelectTag?: (tag: string) => void;
   onDelete: () => void;
   onReport: () => void;
 }) {
@@ -91,9 +94,7 @@ function FeedPostCard({
     <article className="ig-post-card">
       <div className="ig-post-header">
         <div className="row" style={{ minWidth: 0 }}>
-          <div className="avatar" style={{ borderRadius: "50%" }}>
-            {(post.author_name || "M").split(" ").map((s) => s[0]).join("").slice(0, 2)}
-          </div>
+          <Avatar name={post.author_name} src={post.author_avatar_url} size={38} round />
           <div style={{ minWidth: 0 }}>
             <div className="row" style={{ gap: 5, flexWrap: "wrap" }}>
               <strong style={{ fontSize: 14 }}>{post.author_name}</strong>
@@ -102,7 +103,10 @@ function FeedPostCard({
               )}
             </div>
             <div className="muted" style={{ fontSize: 11.5 }}>
-              {post.author_department || "MNIT Jaipur"} · {new Date(post.created_at).toLocaleDateString()}
+              {post.author_department || "MNIT Jaipur"} ·{" "}
+              <Link href={`/feed/${post.id}`} style={{ color: "inherit", textDecoration: "none" }}>
+                {new Date(post.created_at).toLocaleDateString()}
+              </Link>
             </div>
           </div>
         </div>
@@ -210,7 +214,16 @@ function FeedPostCard({
         {(post.tags || []).length > 0 && (
           <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 4 }}>
             {post.tags.map((t) => (
-              <span key={t} className="pill tag" style={{ fontSize: 11.5 }}>#{t}</span>
+              <button
+                key={t}
+                type="button"
+                className="pill tag"
+                onClick={() => onSelectTag?.(t)}
+                style={{ fontSize: 11.5, border: 0, cursor: onSelectTag ? "pointer" : "default" }}
+                title={`Filter by #${t}`}
+              >
+                #{t}
+              </button>
             ))}
           </div>
         )}
@@ -268,6 +281,8 @@ export default function FeedPage() {
   const [comments, setComments] = useState<Record<string, PostComment[]>>({});
   const [commentDraft, setCommentDraft] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [activeTag, setActiveTag] = useState("");
   const [editingPost, setEditingPost] = useState<FeedPost | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editBody, setEditBody] = useState("");
@@ -275,9 +290,16 @@ export default function FeedPage() {
   const [lightboxUrl, setLightboxUrl] = useState("");
   const likeSeqRef = useRef<Record<string, number>>({});
   const pendingLikesRef = useRef<Set<string>>(new Set());
+  const bookmarkSeqRef = useRef<Record<string, number>>({});
+  const pendingBookmarksRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(searchQuery.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   function syncFeedCache(nextPosts: FeedPost[], adsOverride?: AdItem[]) {
-    if (!user || searchQuery.trim()) return;
+    if (!user || debouncedSearch || activeTag) return;
     const cacheKey = `almalink_feed_${user.id}_${filter}`;
     try {
       sessionStorage.setItem(cacheKey, JSON.stringify({ posts: nextPosts, ads: adsOverride ?? ads }));
@@ -291,10 +313,10 @@ export default function FeedPage() {
 
   const loadPosts = useCallback(async () => {
     if (!user) return;
-    const trimmedQ = searchQuery.trim();
     const cacheKey = `almalink_feed_${user.id}_${filter}`;
+    const isFiltered = Boolean(debouncedSearch || activeTag);
     let hadCache = false;
-    if (!trimmedQ) {
+    if (!isFiltered) {
       try {
         const raw = sessionStorage.getItem(cacheKey);
         if (raw) {
@@ -314,7 +336,8 @@ export default function FeedPage() {
       const params = new URLSearchParams();
       if (filter === "saved") params.set("bookmarked", "true");
       else if (filter !== "all") params.set("post_type", filter);
-      if (trimmedQ) params.set("q", trimmedQ);
+      if (debouncedSearch) params.set("q", debouncedSearch);
+      if (activeTag) params.set("tag", activeTag);
       const qs = params.toString() ? `?${params.toString()}` : "";
       const [data, adList] = await Promise.all([
         apiRequest<FeedPost[] | { results: FeedPost[] }>(`/posts/${qs}`),
@@ -324,14 +347,21 @@ export default function FeedPage() {
       const nextAds = Array.isArray(adList) ? adList : [];
       setPosts((prev) => {
         const merged =
-          pendingLikesRef.current.size === 0
+          pendingLikesRef.current.size === 0 && pendingBookmarksRef.current.size === 0
             ? nextPosts
             : nextPosts.map((np) => {
-                if (!pendingLikesRef.current.has(np.id)) return np;
+                const keepLike = pendingLikesRef.current.has(np.id);
+                const keepBookmark = pendingBookmarksRef.current.has(np.id);
+                if (!keepLike && !keepBookmark) return np;
                 const local = prev.find((p) => p.id === np.id);
-                return local ? { ...np, is_liked: local.is_liked, likes_count: local.likes_count } : np;
+                if (!local) return np;
+                return {
+                  ...np,
+                  ...(keepLike ? { is_liked: local.is_liked, likes_count: local.likes_count } : {}),
+                  ...(keepBookmark ? { is_bookmarked: local.is_bookmarked } : {}),
+                };
               });
-        if (!trimmedQ) {
+        if (!isFiltered) {
           try { sessionStorage.setItem(cacheKey, JSON.stringify({ posts: merged, ads: nextAds })); } catch {}
         }
         return merged;
@@ -342,7 +372,7 @@ export default function FeedPage() {
     } finally {
       setLoading(false);
     }
-  }, [user, filter, searchQuery]);
+  }, [user, filter, debouncedSearch, activeTag]);
 
   useEffect(() => { loadPosts(); }, [loadPosts]);
 
@@ -402,11 +432,38 @@ export default function FeedPage() {
   }
 
   async function toggleBookmark(id: string) {
+    const prevPost = posts.find((p) => p.id === id);
+    if (!prevPost) return;
+    const seq = (bookmarkSeqRef.current[id] || 0) + 1;
+    bookmarkSeqRef.current[id] = seq;
+    pendingBookmarksRef.current.add(id);
+    setPosts((prev) => {
+      const next = prev.map((p) => (p.id === id ? { ...p, is_bookmarked: !p.is_bookmarked } : p));
+      syncFeedCache(next);
+      return next;
+    });
     try {
       const res = await apiRequest<{ bookmarked: boolean }>(`/posts/${id}/bookmark/`, { method: "POST" });
-      setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, is_bookmarked: res.bookmarked } : p)));
+      if (bookmarkSeqRef.current[id] === seq) {
+        setPosts((prev) => {
+          const next = prev.map((p) => (p.id === id ? { ...p, is_bookmarked: res.bookmarked } : p));
+          syncFeedCache(next);
+          return next;
+        });
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update bookmark.");
+      if (bookmarkSeqRef.current[id] === seq) {
+        setPosts((prev) => {
+          const next = prev.map((p) => (p.id === id ? { ...p, is_bookmarked: prevPost.is_bookmarked } : p));
+          syncFeedCache(next);
+          return next;
+        });
+        setError(err instanceof Error ? err.message : "Could not update bookmark.");
+      }
+    } finally {
+      if (bookmarkSeqRef.current[id] === seq) {
+        pendingBookmarksRef.current.delete(id);
+      }
     }
   }
 
@@ -448,7 +505,7 @@ export default function FeedPage() {
   }
 
   async function sharePost(p: FeedPost) {
-    const shareUrl = `${window.location.origin}/feed`;
+    const shareUrl = `${window.location.origin}/feed/${p.id}`;
     const shareText = `${p.title ? `${p.title} — ` : ""}${p.body || "Check out this post on LinkUp MNIT"}`;
     try {
       if (navigator.share) {
@@ -579,6 +636,22 @@ export default function FeedPage() {
         </div>
       </div>
 
+      {activeTag && (
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className="pill verified"
+            style={{ border: 0, cursor: "pointer", gap: 6 }}
+            onClick={() => setActiveTag("")}
+            aria-label={`Clear tag filter #${activeTag}`}
+          >
+            <span>#{activeTag}</span>
+            <X size={12} />
+          </button>
+          <span className="muted" style={{ fontSize: 12 }}>Filtering by tag</span>
+        </div>
+      )}
+
       {loading ? (
         <div className="card muted">Loading posts...</div>
       ) : posts.length === 0 ? (
@@ -606,6 +679,7 @@ export default function FeedPage() {
               onDraftChange={setCommentDraft}
               onSubmitComment={(e) => submitComment(p.id, e)}
               onDeleteComment={(cid) => deleteComment(p.id, cid)}
+              onSelectTag={(t) => setActiveTag((cur) => (cur.toLowerCase() === t.toLowerCase() ? "" : t))}
               onDelete={() => deletePost(p.id)}
               onReport={() => reportPost(p.id)}
             />

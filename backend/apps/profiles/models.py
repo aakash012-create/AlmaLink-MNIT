@@ -26,6 +26,8 @@ class Profile(models.Model):
     skills = models.JSONField(default=list, blank=True)
     interests = models.JSONField(default=list, blank=True)
     avatar_key = models.CharField(max_length=255, blank=True, default="")
+    avatar_file = models.FileField(upload_to="avatars/%Y/%m/", blank=True, null=True)
+    avatar_url = models.URLField(max_length=500, blank=True, default="")
     profile_visibility = models.CharField(max_length=20, choices=Visibility.choices, default=Visibility.PUBLIC)
     show_email = models.BooleanField(default=False)
     # Sensitive private fields — strictly excluded from PublicProfileSerializer

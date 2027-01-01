@@ -29,9 +29,11 @@ function formatDateLabel(iso: string): string {
 }
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { Avatar } from "@/components/Avatar";
 import { SponsoredAdCard } from "@/components/SponsoredAdCard";
 import type { ChatMessage, ConversationItem, MemberProfile } from "@/lib/types";
 import { optimizeImageUrl, optimizeVideoUrl } from "@/lib/mediaUrl";
+import { notifyChatsUpdated } from "@/lib/phoneNotifications";
 import { apiRequest, unwrapList, wsChatUrl } from "@/services/api";
 
 function formatBytes(bytes: number): string {
@@ -342,7 +344,12 @@ function ChatsContent() {
         if (!alive) return;
         setMessages(data);
         try { sessionStorage.setItem(msgCacheKey, JSON.stringify(data.slice(-120))); } catch {}
-        void apiRequest(`/conversations/${activeId}/read/`, { method: "POST" }).catch(() => {});
+        void apiRequest(`/conversations/${activeId}/read/`, { method: "POST" })
+          .then(() => {
+            setConvs((prev) => prev.map((c) => (c.id === activeId ? { ...c, unread_count: 0 } : c)));
+            notifyChatsUpdated(user.id);
+          })
+          .catch(() => {});
       })
       .catch((err) => { if (alive) setError(err instanceof Error ? err.message : "Could not load messages."); });
 
@@ -449,7 +456,12 @@ function ChatsContent() {
             return [...prev, incoming];
           });
           if (incoming.sender_id !== user.id) {
-            void apiRequest(`/conversations/${activeId}/read/`, { method: "POST" }).catch(() => {});
+            void apiRequest(`/conversations/${activeId}/read/`, { method: "POST" })
+              .then(() => {
+                setConvs((prev) => prev.map((c) => (c.id === activeId ? { ...c, unread_count: 0 } : c)));
+                notifyChatsUpdated(user.id);
+              })
+              .catch(() => {});
           }
           loadConvs();
         } catch {
@@ -901,10 +913,7 @@ function ChatsContent() {
   const activePeer = !isGroup && !isBroadcast ? activeConv?.members.find((m) => m.user_id !== user?.id) || null : null;
   const activeMyMember = activeConv?.members.find((m) => m.user_id === user?.id) || null;
   const isMuted = Boolean(activeMyMember?.is_muted);
-  const isPlatformAdmin = Boolean(
-    user?.is_superuser || user?.role === "admin" || user?.role === "moderator"
-  );
-  const canSendInActive = !isBroadcast || isPlatformAdmin || Boolean(activeMyMember?.is_admin);
+  const canSendInActive = true;
   const isGroupAdmin = Boolean(isGroup && (activeMyMember?.is_admin || activeConv?.created_by === user?.id));
   const peerLastReadMs = activePeer?.last_read_at ? new Date(activePeer.last_read_at).getTime() : 0;
 
@@ -1090,7 +1099,7 @@ function ChatsContent() {
                       padding: "9px 10px", borderRadius: 10, cursor: "pointer", display: "flex", gap: 10, alignItems: "center",
                     }}
                   >
-                    <div className="avatar">{(m.display_name || "M").slice(0, 2).toUpperCase()}</div>
+                    <Avatar name={m.display_name} src={m.avatar_url} size={36} round />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 700, fontSize: 13.5, color: "var(--ink)" }}>{m.display_name}</div>
                       <div className="muted" style={{ fontSize: 11.5 }}>{m.department || "MNIT Jaipur"} · {m.role}</div>
@@ -1136,9 +1145,17 @@ function ChatsContent() {
                         background: active ? "var(--primary-soft)" : "transparent",
                       }}
                     >
-                      <div className="avatar" style={{ background: broadcast ? "var(--royal)" : group ? "var(--primary)" : "var(--royal)", color: !broadcast && group ? "var(--primary-ink)" : "#FFFFFF" }}>
-                        {broadcast ? <Megaphone size={16} /> : group ? <Users size={17} /> : label.slice(0, 2).toUpperCase()}
-                      </div>
+                      {broadcast ? (
+                        <div className="avatar" style={{ background: "var(--royal)", color: "#FFFFFF" }}>
+                          <Megaphone size={16} />
+                        </div>
+                      ) : group ? (
+                        <div className="avatar" style={{ background: "var(--primary)", color: "var(--primary-ink)" }}>
+                          <Users size={17} />
+                        </div>
+                      ) : (
+                        <Avatar name={label} src={peer?.avatar_url} size={38} round style={{ background: "var(--royal)", color: "#FFFFFF" }} />
+                      )}
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div className="row-between" style={{ flexWrap: "nowrap" }}>
                           <strong style={{ fontSize: 13.5, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -1151,8 +1168,13 @@ function ChatsContent() {
                             </span>
                           )}
                         </div>
-                        <div className="muted" style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {preview}
+                        <div className="row-between" style={{ flexWrap: "nowrap", gap: 6 }}>
+                          <div className="muted" style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: 1 }}>
+                            {preview}
+                          </div>
+                          {!active && (c.unread_count ?? 0) > 0 && (
+                            <span className="unread-badge">{(c.unread_count ?? 0) > 99 ? "99+" : c.unread_count}</span>
+                          )}
                         </div>
                       </div>
                     </button>
@@ -1186,9 +1208,17 @@ function ChatsContent() {
               </button>
               {activeConv ? (
                 <div className="row" style={{ gap: 10, minWidth: 0 }}>
-                  <div className="avatar" style={{ background: isBroadcast ? "var(--royal)" : isGroup ? "var(--primary)" : "var(--royal)", color: !isBroadcast && isGroup ? "var(--primary-ink)" : "#FFFFFF" }}>
-                    {isBroadcast ? <Megaphone size={16} /> : isGroup ? <Users size={17} /> : activeTitle.slice(0, 2).toUpperCase()}
-                  </div>
+                  {isBroadcast ? (
+                    <div className="avatar" style={{ background: "var(--royal)", color: "#FFFFFF" }}>
+                      <Megaphone size={16} />
+                    </div>
+                  ) : isGroup ? (
+                    <div className="avatar" style={{ background: "var(--primary)", color: "var(--primary-ink)" }}>
+                      <Users size={17} />
+                    </div>
+                  ) : (
+                    <Avatar name={activeTitle} src={activePeer?.avatar_url} size={38} round style={{ background: "var(--royal)", color: "#FFFFFF" }} />
+                  )}
                   <div style={{ minWidth: 0 }}>
                     <strong style={{ fontSize: 15, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {activeTitle}
@@ -1197,7 +1227,7 @@ function ChatsContent() {
                       {typingUser
                         ? `${typingUser} is typing...`
                         : isBroadcast
-                          ? `All registered members (${activeConv.members.length})${isMuted ? " · Muted" : ""}`
+                          ? `All MNIT members (${activeConv.members.length}) · Everyone can post${isMuted ? " · Muted" : ""}`
                           : isGroup
                             ? `${activeConv.members.length} members · ${wsLive ? "Live" : "Group chat"}${isMuted ? " · Muted" : ""}`
                             : activeConv.is_request
@@ -1318,11 +1348,9 @@ function ChatsContent() {
                   {activeConv.pinned_message.body}
                 </span>
               </button>
-              {(!isBroadcast || isPlatformAdmin || activeMyMember?.is_admin) && (
-                <button type="button" onClick={() => togglePinMessage(null)} style={{ border: 0, background: "transparent", cursor: "pointer", padding: 2, color: "var(--muted)" }} aria-label="Unpin message">
-                  <X size={13} />
-                </button>
-              )}
+              <button type="button" onClick={() => togglePinMessage(null)} style={{ border: 0, background: "transparent", cursor: "pointer", padding: 2, color: "var(--muted)" }} aria-label="Unpin message">
+                <X size={13} />
+              </button>
             </div>
           )}
 
@@ -1401,8 +1429,11 @@ function ChatsContent() {
                       }}
                     >
                       {(isGroup || isBroadcast) && !mine && (
-                        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--primary)", marginBottom: 2 }}>
-                          {m.sender_name}
+                        <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+                          <Avatar name={m.sender_name} src={m.sender_avatar_url} size={18} round />
+                          <span style={{ fontSize: 11, fontWeight: 700, color: "var(--primary)" }}>
+                            {m.sender_name}
+                          </span>
                         </div>
                       )}
 
@@ -1551,11 +1582,9 @@ function ChatsContent() {
                         <button type="button" className="chat-msg-action-btn" onClick={() => setForwardingMsg(m)} title="Forward">
                           <Forward size={11} />
                         </button>
-                        {(!isBroadcast || isPlatformAdmin || activeMyMember?.is_admin) && (
-                          <button type="button" className="chat-msg-action-btn" onClick={() => togglePinMessage(m.id)} title="Pin">
-                            <Pin size={11} />
-                          </button>
-                        )}
+                        <button type="button" className="chat-msg-action-btn" onClick={() => togglePinMessage(m.id)} title="Pin">
+                          <Pin size={11} />
+                        </button>
                         {mine && (
                           <>
                             <button type="button" className="chat-msg-action-btn" onClick={() => startEdit(m)} title="Edit">
@@ -1874,7 +1903,7 @@ function ChatsContent() {
               </button>
             </div>
             <div className="ig-modal-body" style={{ maxHeight: 340, overflowY: "auto" }}>
-              {convs.filter((c) => !c.is_broadcast || isPlatformAdmin).map((c) => {
+              {convs.map((c) => {
                 const label = c.is_broadcast
                   ? c.name || "All MNIT Broadcast"
                   : c.is_group

@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.profiles.serializers import resolve_user_avatar_url
 from .models import Post, PostMedia
 
 
@@ -27,6 +28,7 @@ class PostSerializer(serializers.ModelSerializer):
     author_id = serializers.UUIDField(source="author.id", read_only=True)
     author_name = serializers.CharField(source="author.profile.display_name", read_only=True, default="Member")
     author_department = serializers.CharField(source="author.profile.department", read_only=True, default="")
+    author_avatar_url = serializers.SerializerMethodField()
     author_verification = serializers.CharField(source="author.verification_status", read_only=True)
     likes_count = serializers.IntegerField(source="likes.count", read_only=True)
     comments_count = serializers.SerializerMethodField()
@@ -37,15 +39,18 @@ class PostSerializer(serializers.ModelSerializer):
     class Meta:
         model = Post
         fields = (
-            "id", "author_id", "author_name", "author_department", "author_verification",
+            "id", "author_id", "author_name", "author_department", "author_avatar_url", "author_verification",
             "post_type", "title", "body", "link_url", "tags", "media",
             "likes_count", "comments_count", "is_liked", "is_bookmarked",
             "created_at", "updated_at",
         )
-        read_only_fields = ("id", "author_id", "created_at", "updated_at")
+        read_only_fields = ("id", "author_id", "author_avatar_url", "created_at", "updated_at")
         extra_kwargs = {
             "body": {"required": False, "allow_blank": True},
         }
+
+    def get_author_avatar_url(self, obj: Post) -> str:
+        return resolve_user_avatar_url(obj.author, request=self.context.get("request"))
 
     def get_comments_count(self, obj: Post) -> int:
         # Uses prefetched `comments` from PostListCreateView instead of issuing 1 SQL COUNT per post.

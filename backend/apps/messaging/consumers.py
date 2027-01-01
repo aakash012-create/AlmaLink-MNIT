@@ -6,6 +6,7 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 
 from apps.notifications.models import Notification
 from apps.notifications.push import send_push_to_users
+from apps.profiles.serializers import resolve_user_avatar_url
 from .models import Conversation, ConversationMember, Message
 
 
@@ -84,10 +85,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         member = ConversationMember.objects.select_related("user").filter(conversation=conv, user_id=user_id).first()
         if not member:
             return None
-        if conv.is_broadcast and not (
-            member.is_admin or member.user.is_superuser or getattr(member.user, "role", "") in ("admin", "moderator")
-        ):
-            return None
         reply_target = None
         if reply_to_id:
             reply_target = (
@@ -160,6 +157,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "conversation": str(conv.id),
             "sender_id": str(user_id),
             "sender_name": name,
+            "sender_avatar_url": resolve_user_avatar_url(msg.sender),
             "body": msg.body,
             "reply_to": str(reply_target.id) if reply_target else None,
             "reply_preview": reply_preview,

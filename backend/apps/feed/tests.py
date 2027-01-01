@@ -99,3 +99,12 @@ class FeedMediaPostTests(APITestCase):
 
         self.client.force_authenticate(user=self.user)
         self.assertEqual(self.client.delete(f"/api/v1/comments/{cid}/").status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_tag_filter_exact_case_insensitive(self):
+        self.client.post("/api/v1/posts/", {"body": "AI workshop", "tags": ["AI"]}, format="json")
+        self.client.post("/api/v1/posts/", {"body": "AIDE club", "tags": ["AIDE"]}, format="json")
+        res = self.client.get("/api/v1/posts/?tag=ai")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        rows = res.data["results"] if isinstance(res.data, dict) else res.data
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["body"], "AI workshop")

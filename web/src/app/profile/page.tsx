@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { CheckCircle2, Shield } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Camera, CheckCircle2, Shield, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { Avatar } from "@/components/Avatar";
 import { useAuth } from "@/components/AuthContext";
 import { apiRequest } from "@/services/api";
 
@@ -11,6 +12,8 @@ export default function ProfilePage() {
   const [form, setForm] = useState({ display_name: "", headline: "", department: "", hostel: "", bio: "", skills: "" });
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (profile) {
@@ -24,6 +27,45 @@ export default function ProfilePage() {
       });
     }
   }, [profile]);
+
+  async function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Profile photo must be 5 MB or smaller.");
+      return;
+    }
+    setUploadingAvatar(true);
+    setError("");
+    setMsg("");
+    try {
+      const fd = new FormData();
+      fd.append("avatar", file);
+      await apiRequest("/profile/me/avatar/", { method: "POST", body: fd });
+      await refreshAuth();
+      setMsg("Profile photo updated!");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload profile photo.");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
+  async function removeAvatar() {
+    setUploadingAvatar(true);
+    setError("");
+    setMsg("");
+    try {
+      await apiRequest("/profile/me/avatar/", { method: "DELETE" });
+      await refreshAuth();
+      setMsg("Profile photo removed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove profile photo.");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -47,17 +89,15 @@ export default function ProfilePage() {
     }
   }
 
-  const initials = (profile?.display_name || user?.email || "M").split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase();
-
   return (
     <AppShell>
       <div className="hero-banner">
         <img className="bg-art" src="/assets/01-mobile-app/11-profile-library-390x844.svg" alt="MNIT Central Library" />
         <div className="overlay-content">
-          <div className="row">
-            <div className="avatar" style={{ width: 54, height: 54, fontSize: 20 }}>{initials}</div>
-            <div>
-              <div className="row" style={{ gap: 8 }}>
+          <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
+            <Avatar name={profile?.display_name || user?.email} src={profile?.avatar_url} size={64} round />
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                 <h2 style={{ margin: 0 }}>{profile?.display_name || user?.email}</h2>
                 {user?.verification_status.startsWith("verified") ? (
                   <span className="pill verified"><CheckCircle2 size={12} /> {user.verification_status === "verified_alumni" ? "Verified Alumni" : "Verified Student"}</span>
@@ -66,6 +106,28 @@ export default function ProfilePage() {
                 )}
               </div>
               <p>{profile?.department || "Add your department"}{profile?.hostel ? ` · ${profile.hostel}` : ""}</p>
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  hidden
+                  onChange={handleAvatarChange}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={uploadingAvatar}
+                  onClick={() => avatarInputRef.current?.click()}
+                >
+                  <Camera size={14} /> {uploadingAvatar ? "Uploading..." : profile?.avatar_url ? "Change Photo" : "Upload Photo"}
+                </button>
+                {profile?.avatar_url && (
+                  <button type="button" className="btn btn-sm" disabled={uploadingAvatar} onClick={removeAvatar}>
+                    <Trash2 size={13} /> Remove
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

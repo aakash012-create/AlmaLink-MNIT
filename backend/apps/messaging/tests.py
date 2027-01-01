@@ -52,14 +52,22 @@ class BroadcastAndAlumniFilterTests(APITestCase):
         bc_id = bc[0]["id"]
         self.assertEqual(len(bc[0]["members"]), 4)
 
-        # Student cannot post in broadcast, cannot leave, CAN mute
-        self.assertEqual(
-            self.client.post(f"/api/v1/conversations/{bc_id}/messages/", {"body": "spam"}, format="json").status_code,
-            status.HTTP_403_FORBIDDEN,
-        )
+        # Student CAN post & pin in All MNIT Broadcast, cannot leave, CAN mute
         self.assertEqual(self.client.post(f"/api/v1/conversations/{bc_id}/leave/").status_code, status.HTTP_400_BAD_REQUEST)
         muted = self.client.post(f"/api/v1/conversations/{bc_id}/mute/", {"is_muted": True}, format="json")
         self.assertEqual(muted.status_code, status.HTTP_200_OK)
+        stu_sent = self.client.post(f"/api/v1/conversations/{bc_id}/messages/", {"body": "Hey everyone!"}, format="json")
+        self.assertEqual(stu_sent.status_code, status.HTTP_201_CREATED)
+        pin_res = self.client.post(f"/api/v1/conversations/{bc_id}/pin/", {"message_id": stu_sent.data["id"]}, format="json")
+        self.assertEqual(pin_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(pin_res.data["pinned_message"]["id"], stu_sent.data["id"])
+        # Unpin so admin welcome test counts cleanly
+        self.client.post(f"/api/v1/conversations/{bc_id}/pin/", {"message_id": None}, format="json")
+
+        # Student2 has 1 unread broadcast message before reading
+        self.client.force_authenticate(user=self.student2)
+        self.assertEqual(self.client.get("/api/v1/conversations/unread-count/").data["unread_count"], 1)
+        Notification.objects.all().delete()
 
         # Admin sends broadcast message -> student2 & alum notified, muted student NOT notified
         self.client.force_authenticate(user=self.admin)
@@ -69,12 +77,22 @@ class BroadcastAndAlumniFilterTests(APITestCase):
         self.assertEqual(Notification.objects.filter(recipient=self.student2).count(), 1)
         self.assertEqual(Notification.objects.filter(recipient=self.alum).count(), 1)
 
+        # Student2 unread count increments to 2, then drops to 0 after marking read
+        self.client.force_authenticate(user=self.student2)
+        self.assertEqual(self.client.get("/api/v1/conversations/unread-count/").data["unread_count"], 2)
+        convs2 = self.client.get("/api/v1/conversations/")
+        rows2 = convs2.data["results"] if isinstance(convs2.data, dict) else convs2.data
+        bc2 = [c for c in rows2 if c["id"] == bc_id][0]
+        self.assertEqual(bc2["unread_count"], 2)
+        self.assertEqual(self.client.post(f"/api/v1/conversations/{bc_id}/read/").status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get("/api/v1/conversations/unread-count/").data["unread_count"], 0)
+
         # Student can still open & read all broadcast messages while muted
         self.client.force_authenticate(user=self.student)
         msgs = self.client.get(f"/api/v1/conversations/{bc_id}/messages/")
         self.assertEqual(msgs.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(msgs.data), 1)
-        self.assertEqual(msgs.data[0]["body"], "Welcome everyone!")
+        self.assertEqual(len(msgs.data), 2)
+        self.assertEqual(msgs.data[1]["body"], "Welcome everyone!")
 
         # Mark all read works
         self.client.force_authenticate(user=self.student2)

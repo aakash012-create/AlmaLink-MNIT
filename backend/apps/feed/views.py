@@ -100,11 +100,19 @@ class PostListCreateView(generics.ListCreateAPIView):
         )
         post_type = self.request.query_params.get("post_type")
         q = self.request.query_params.get("q", "").strip()
+        tag = self.request.query_params.get("tag", "").strip().lstrip("#")
         bookmarked = self.request.query_params.get("bookmarked")
         if post_type:
             qs = qs.filter(post_type=post_type)
         if q:
             qs = qs.filter(Q(title__icontains=q) | Q(body__icontains=q))
+        if tag:
+            tag_lower = tag.lower()
+            matched_ids = [
+                pid for pid, tags in qs.select_related(None).prefetch_related(None).values_list("id", "tags")
+                if any(str(t).strip().lstrip("#").lower() == tag_lower for t in (tags or []))
+            ]
+            qs = qs.filter(id__in=matched_ids)
         if bookmarked == "true":
             qs = qs.filter(bookmarks__user=me)
         return qs

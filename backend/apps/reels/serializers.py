@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 
 from rest_framework import serializers
 
+from apps.profiles.serializers import resolve_user_avatar_url
 from .models import Reel, ReelComment
 
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov"}
@@ -24,6 +25,7 @@ class ReelSerializer(serializers.ModelSerializer):
     author_id = serializers.UUIDField(source="author.id", read_only=True)
     author_name = serializers.CharField(source="author.profile.display_name", read_only=True, default="Member")
     author_department = serializers.CharField(source="author.profile.department", read_only=True, default="")
+    author_avatar_url = serializers.SerializerMethodField()
     playback_url = serializers.SerializerMethodField()
     likes_count = serializers.IntegerField(read_only=True)
     comments_count = serializers.IntegerField(read_only=True, default=0)
@@ -33,17 +35,20 @@ class ReelSerializer(serializers.ModelSerializer):
     class Meta:
         model = Reel
         fields = (
-            "id", "author_id", "author_name", "author_department",
+            "id", "author_id", "author_name", "author_department", "author_avatar_url",
             "caption", "campus_spot", "video_file", "video_url",
             "playback_url", "likes_count", "comments_count",
             "is_liked", "is_bookmarked", "created_at",
         )
         read_only_fields = (
-            "id", "author_id", "author_name", "author_department",
+            "id", "author_id", "author_name", "author_department", "author_avatar_url",
             "playback_url", "likes_count", "comments_count",
             "is_liked", "is_bookmarked", "created_at",
         )
         extra_kwargs = {"video_file": {"write_only": True, "required": False}}
+
+    def get_author_avatar_url(self, obj: Reel) -> str:
+        return resolve_user_avatar_url(obj.author, request=self.context.get("request"))
 
     def get_playback_url(self, obj: Reel) -> str:
         if obj.video_file:

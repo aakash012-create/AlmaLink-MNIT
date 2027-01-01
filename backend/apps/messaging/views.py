@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Count, Prefetch, Q
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -225,7 +225,7 @@ class ConversationListCreateView(generics.ListCreateAPIView):
                     ConversationMember.objects.create(
                         conversation=conv, user=peer, accepted=True, is_admin=False
                     )
-            return Response(ConversationSerializer(conv).data, status=status.HTTP_201_CREATED)
+            return Response(ConversationSerializer(conv, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
         peer_id = request.data.get("recipient_id")
         peer = User.objects.filter(pk=peer_id, is_active=True).first()
@@ -239,11 +239,11 @@ class ConversationListCreateView(generics.ListCreateAPIView):
             .first()
         )
         if existing:
-            return Response(ConversationSerializer(existing).data)
+            return Response(ConversationSerializer(existing, context={"request": request}).data)
         conv = Conversation.objects.create(is_group=False, is_request=True)
         ConversationMember.objects.create(conversation=conv, user=request.user, accepted=True)
         ConversationMember.objects.create(conversation=conv, user=peer, accepted=False)
-        return Response(ConversationSerializer(conv).data, status=status.HTTP_201_CREATED)
+        return Response(ConversationSerializer(conv, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
 
 class ConversationMessagesView(APIView):
@@ -285,10 +285,6 @@ class ConversationMessagesView(APIView):
         conv, err = self._check_member(conversation_id, request.user)
         if err:
             return err
-        if conv.is_broadcast:
-            member = ConversationMember.objects.filter(conversation=conv, user=request.user).first()
-            if not _is_platform_admin(request.user) and not (member and member.is_admin):
-                raise PermissionDenied("Only admins can send messages in All MNIT Broadcast.")
         body = (request.data.get("body") or "").strip()
         upload = request.FILES.get("file")
         file_url = (request.data.get("file_url") or "").strip()
@@ -497,7 +493,7 @@ class ConversationAcceptView(APIView):
         if not conv.members.filter(accepted=False).exists():
             conv.is_request = False
             conv.save(update_fields=["is_request", "updated_at"])
-        return Response(ConversationSerializer(conv).data)
+        return Response(ConversationSerializer(conv, context={"request": request}).data)
 
 
 class ConversationAddMembersView(APIView):
@@ -574,7 +570,7 @@ class ConversationMuteView(APIView):
         else:
             member.is_muted = not member.is_muted
         member.save(update_fields=["is_muted"])
-        return Response(ConversationSerializer(conv).data, status=status.HTTP_200_OK)
+        return Response(ConversationSerializer(conv, context={"request": request}).data, status=status.HTTP_200_OK)
 
 
 ALLOWED_REACTIONS = {"❤️", "👍", "😂", "😮", "😢", "🙏", "🔥", "🎉"}
@@ -632,17 +628,20 @@ class MessageReactView(APIView):
 
 
 class ConversationPinView(APIView):
-    """Pin or unpin a message inside a DM, group, or broadcast (broadcast: admin only)."""
+    """Pin or unpin a message inside a DM, group, or All MNIT Broadcast (members allowed)."""
 
     def post(self, request, conversation_id):
         conv = Conversation.objects.filter(pk=conversation_id).first()
         if not conv:
             return Response({"detail": "Conversation not found."}, status=status.HTTP_404_NOT_FOUND)
-        member = ConversationMember.objects.filter(conversation=conv, user=request.user).first()
-        if not member:
+        if conv.is_broadcast:
+            ConversationMember.objects.get_or_create(
+                conversation=conv,
+                user=request.user,
+                defaults={"accepted": True, "is_admin": _is_platform_admin(request.user)},
+            )
+        elif not ConversationMember.objects.filter(conversation=conv, user=request.user).exists():
             raise PermissionDenied("You are not a member of this conversation.")
-        if conv.is_broadcast and not (_is_platform_admin(request.user) or member.is_admin):
-            raise PermissionDenied("Only admins can pin messages in All MNIT Broadcast.")
 
         message_id = request.data.get("message_id")
         if not message_id:
@@ -655,13 +654,43 @@ class ConversationPinView(APIView):
             conv.pinned_message = None if conv.pinned_message_id == target.id else target
             conv.save(update_fields=["pinned_message", "updated_at"])
 
-        conv_data = ConversationSerializer(conv).data
+        conv_data = ConversationSerializer(conv, context={"request": request}).data
         _broadcast_event(
             conversation_id,
             "chat.event",
             {"event": "pinned", "conversation_id": str(conv.id), "pinned_message": conv_data["pinned_message"]},
         )
         return Response(conv_data, status=status.HTTP_200_OK)
+
+
+class ConversationUnreadCountView(APIView):
+    """Lightweight total unread message count across all conversations for nav badges."""
+
+    def get(self, request):
+        ensure_broadcast_conversation()
+        memberships = list(
+            ConversationMember.objects.filter(user=request.user).values("conversation_id", "last_read_at")
+        )
+        if not memberships:
+            return Response({"unread_count": 0, "unread_conversations": 0})
+        q_filter = Q()
+        for m in memberships:
+            cond = Q(conversation_id=m["conversation_id"])
+            if m["last_read_at"]:
+                cond &= Q(created_at__gt=m["last_read_at"])
+            q_filter |= cond
+        counts = (
+            Message.objects.filter(q_filter, is_deleted=False)
+            .exclude(sender=request.user)
+            .values("conversation_id")
+            .annotate(cnt=Count("id"))
+        )
+        total = 0
+        unread_convs = 0
+        for row in counts:
+            total += row["cnt"]
+            unread_convs += 1
+        return Response({"unread_count": total, "unread_conversations": unread_convs})
 
 
 class ConversationMarkReadView(APIView):

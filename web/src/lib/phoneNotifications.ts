@@ -19,6 +19,7 @@ declare global {
 }
 
 export const NOTIF_UPDATED_EVENT = "almalink:notifications-updated";
+export const CHATS_UPDATED_EVENT = "almalink:chats-updated";
 
 export function isNativeAndroidNotifications(): boolean {
   return typeof window !== "undefined" && typeof window.AlmaLinkNative?.showNotification === "function";
@@ -157,6 +158,14 @@ export function notifyBadgeUpdated(userId?: string) {
     try { sessionStorage.removeItem(`almalink_notif_count_${userId}`); } catch {}
   }
   window.dispatchEvent(new Event(NOTIF_UPDATED_EVENT));
+}
+
+export function notifyChatsUpdated(userId?: string) {
+  if (typeof window === "undefined") return;
+  if (userId) {
+    try { sessionStorage.removeItem(`almalink_chat_unread_${userId}`); } catch {}
+  }
+  window.dispatchEvent(new Event(CHATS_UPDATED_EVENT));
 }
 
 export async function syncNativeFcmToken(
