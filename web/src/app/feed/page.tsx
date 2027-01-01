@@ -749,7 +749,11 @@ export default function FeedPage() {
               onReport={() => reportPost(p.id)}
             />
             {((idx + 1) % 3 === 0 || (posts.length < 3 && idx === posts.length - 1)) && ads.length > 0 && (
-              <SponsoredAdCard placement="feed_inline" ad={ads[Math.floor(idx / 3) % ads.length]} />
+              <SponsoredAdCard
+                placement="feed_inline"
+                ads={ads}
+                initialIndex={Math.floor(idx / 3) % ads.length}
+              />
             )}
           </div>
         ))

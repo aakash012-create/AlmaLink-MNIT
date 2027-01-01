@@ -639,7 +639,12 @@ export default function ReelsPage() {
                     />
                   ) : (
                     <div className="reel-ad-slide">
-                      <SponsoredAdCard placement="feed_inline" variant="reel" ad={item.ad} />
+                      <SponsoredAdCard
+                        placement="feed_inline"
+                        variant="reel"
+                        ads={ads}
+                        initialIndex={Math.max(0, ads.findIndex((a) => a.id === item.ad.id))}
+                      />
                     </div>
                   )}
                 </div>
