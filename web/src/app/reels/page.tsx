@@ -222,6 +222,7 @@ export default function ReelsPage() {
   const { user } = useAuth();
   const router = useRouter();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const likeSeqRef = useRef<Record<string, number>>({});
   const [reels, setReels] = useState<ReelItem[]>([]);
   const [ads, setAds] = useState<AdItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -348,11 +349,32 @@ export default function ReelsPage() {
   }, [activeIndex, createMode, goToSlide]);
 
   async function toggleLike(id: string) {
+    // Optimistic heart toggle for instant feedback (reverted if the latest request fails)
+    const prevReel = reels.find((r) => r.id === id);
+    if (!prevReel) return;
+    const seq = (likeSeqRef.current[id] || 0) + 1;
+    likeSeqRef.current[id] = seq;
+    setReels((prev) =>
+      prev.map((r) =>
+        r.id === id
+          ? { ...r, is_liked: !r.is_liked, likes_count: Math.max(0, r.likes_count + (r.is_liked ? -1 : 1)) }
+          : r
+      )
+    );
     try {
       const res = await apiRequest<{ liked: boolean; likes_count: number }>(`/reels/${id}/like/`, { method: "POST" });
-      setReels((prev) => prev.map((r) => (r.id === id ? { ...r, is_liked: res.liked, likes_count: res.likes_count } : r)));
+      if (likeSeqRef.current[id] === seq) {
+        setReels((prev) =>
+          prev.map((r) => (r.id === id ? { ...r, is_liked: res.liked, likes_count: res.likes_count } : r))
+        );
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update like.");
+      if (likeSeqRef.current[id] === seq) {
+        setReels((prev) =>
+          prev.map((r) => (r.id === id ? { ...r, is_liked: prevReel.is_liked, likes_count: prevReel.likes_count } : r))
+        );
+        setError(err instanceof Error ? err.message : "Could not update like.");
+      }
     }
   }
 
