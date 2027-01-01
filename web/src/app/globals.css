@@ -1076,7 +1076,7 @@ button, input, textarea, select { font-family: inherit; }
 .ig-icon-action {
   border: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1085,8 +1085,10 @@ button, input, textarea, select { font-family: inherit; }
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
+  transition: transform 0.1s ease;
 }
 .ig-icon-action:hover { background: var(--bg-soft, rgba(19, 34, 61, 0.06)); }
+.ig-icon-action:active { transform: scale(0.9); }
 .ig-post-content {
   padding: 2px 14px 14px;
 }
@@ -1109,7 +1111,7 @@ button, input, textarea, select { font-family: inherit; }
   max-height: 92vh;
   overflow-y: auto;
   background: var(--bg-elev);
-  color: var(--text);
+  color: var(--ink);
   border: 1px solid var(--border);
   border-radius: 18px;
   box-shadow: 0 22px 54px rgba(0, 0, 0, 0.35);

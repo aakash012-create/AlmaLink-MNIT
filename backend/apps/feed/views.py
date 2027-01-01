@@ -235,7 +235,7 @@ class PostDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 class PostLikeToggleView(APIView):
     def post(self, request, pk):
-        post = Post.objects.get(pk=pk, is_deleted=False)
+        post = get_object_or_404(Post, pk=pk, is_deleted=False)
         like, created = Like.objects.get_or_create(user=request.user, post=post)
         if not created:
             like.delete()
@@ -244,7 +244,7 @@ class PostLikeToggleView(APIView):
 
 class PostBookmarkToggleView(APIView):
     def post(self, request, pk):
-        post = Post.objects.get(pk=pk, is_deleted=False)
+        post = get_object_or_404(Post, pk=pk, is_deleted=False)
         bm, created = Bookmark.objects.get_or_create(user=request.user, post=post)
         if not created:
             bm.delete()

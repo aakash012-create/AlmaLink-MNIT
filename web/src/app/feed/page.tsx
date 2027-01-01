@@ -273,6 +273,16 @@ export default function FeedPage() {
   const [editBody, setEditBody] = useState("");
   const [editTags, setEditTags] = useState("");
   const [lightboxUrl, setLightboxUrl] = useState("");
+  const likeSeqRef = useRef<Record<string, number>>({});
+  const pendingLikesRef = useRef<Set<string>>(new Set());
+
+  function syncFeedCache(nextPosts: FeedPost[], adsOverride?: AdItem[]) {
+    if (!user || searchQuery.trim()) return;
+    const cacheKey = `almalink_feed_${user.id}_${filter}`;
+    try {
+      sessionStorage.setItem(cacheKey, JSON.stringify({ posts: nextPosts, ads: adsOverride ?? ads }));
+    } catch {}
+  }
 
   function notify(msg: string) {
     setToast(msg);
@@ -312,11 +322,21 @@ export default function FeedPage() {
       ]);
       const nextPosts = unwrapList(data);
       const nextAds = Array.isArray(adList) ? adList : [];
-      setPosts(nextPosts);
+      setPosts((prev) => {
+        const merged =
+          pendingLikesRef.current.size === 0
+            ? nextPosts
+            : nextPosts.map((np) => {
+                if (!pendingLikesRef.current.has(np.id)) return np;
+                const local = prev.find((p) => p.id === np.id);
+                return local ? { ...np, is_liked: local.is_liked, likes_count: local.likes_count } : np;
+              });
+        if (!trimmedQ) {
+          try { sessionStorage.setItem(cacheKey, JSON.stringify({ posts: merged, ads: nextAds })); } catch {}
+        }
+        return merged;
+      });
       setAds(nextAds);
-      if (!trimmedQ) {
-        try { sessionStorage.setItem(cacheKey, JSON.stringify({ posts: nextPosts, ads: nextAds })); } catch {}
-      }
     } catch (err) {
       if (!hadCache) setError(err instanceof Error ? err.message : "Failed to load feed.");
     } finally {
@@ -327,23 +347,45 @@ export default function FeedPage() {
   useEffect(() => { loadPosts(); }, [loadPosts]);
 
   async function toggleLike(id: string) {
-    // Optimistic heart toggle for instant feedback (reverted if request fails)
+    // Optimistic heart toggle for instant feedback (guarded against rapid taps & stale refreshes)
     const prevPost = posts.find((p) => p.id === id);
-    setPosts((prev) =>
-      prev.map((p) =>
+    if (!prevPost) return;
+    const seq = (likeSeqRef.current[id] || 0) + 1;
+    likeSeqRef.current[id] = seq;
+    pendingLikesRef.current.add(id);
+    setPosts((prev) => {
+      const next = prev.map((p) =>
         p.id === id
           ? { ...p, is_liked: !p.is_liked, likes_count: Math.max(0, p.likes_count + (p.is_liked ? -1 : 1)) }
           : p
-      )
-    );
+      );
+      syncFeedCache(next);
+      return next;
+    });
     try {
       const res = await apiRequest<{ liked: boolean; likes_count: number }>(`/posts/${id}/like/`, { method: "POST" });
-      setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, is_liked: res.liked, likes_count: res.likes_count } : p)));
-    } catch (err) {
-      if (prevPost) {
-        setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, is_liked: prevPost.is_liked, likes_count: prevPost.likes_count } : p)));
+      if (likeSeqRef.current[id] === seq) {
+        setPosts((prev) => {
+          const next = prev.map((p) => (p.id === id ? { ...p, is_liked: res.liked, likes_count: res.likes_count } : p));
+          syncFeedCache(next);
+          return next;
+        });
       }
-      setError(err instanceof Error ? err.message : "Could not update like.");
+    } catch (err) {
+      if (likeSeqRef.current[id] === seq) {
+        setPosts((prev) => {
+          const next = prev.map((p) =>
+            p.id === id ? { ...p, is_liked: prevPost.is_liked, likes_count: prevPost.likes_count } : p
+          );
+          syncFeedCache(next);
+          return next;
+        });
+        setError(err instanceof Error ? err.message : "Could not update like.");
+      }
+    } finally {
+      if (likeSeqRef.current[id] === seq) {
+        pendingLikesRef.current.delete(id);
+      }
     }
   }
 

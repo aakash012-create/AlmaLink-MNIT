@@ -223,6 +223,15 @@ export default function ReelsPage() {
   const router = useRouter();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const likeSeqRef = useRef<Record<string, number>>({});
+  const pendingLikesRef = useRef<Set<string>>(new Set());
+
+  function syncReelsCache(nextReels: ReelItem[], adsOverride?: AdItem[]) {
+    if (!user) return;
+    const cacheKey = `almalink_reels_${user.id}${savedOnly ? "_saved" : ""}`;
+    try {
+      sessionStorage.setItem(cacheKey, JSON.stringify({ reels: nextReels, ads: adsOverride ?? ads }));
+    } catch {}
+  }
   const [reels, setReels] = useState<ReelItem[]>([]);
   const [ads, setAds] = useState<AdItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -275,10 +284,20 @@ export default function ReelsPage() {
       ]);
       const nextReels = unwrapList(rRes);
       const nextAds = Array.isArray(aRes) ? aRes : [];
-      setReels(nextReels);
+      setReels((prev) => {
+        const merged =
+          pendingLikesRef.current.size === 0
+            ? nextReels
+            : nextReels.map((nr) => {
+                if (!pendingLikesRef.current.has(nr.id)) return nr;
+                const local = prev.find((r) => r.id === nr.id);
+                return local ? { ...nr, is_liked: local.is_liked, likes_count: local.likes_count } : nr;
+              });
+        try { sessionStorage.setItem(cacheKey, JSON.stringify({ reels: merged, ads: nextAds })); } catch {}
+        return merged;
+      });
       setAds(nextAds);
       setActiveIndex(0);
-      try { sessionStorage.setItem(cacheKey, JSON.stringify({ reels: nextReels, ads: nextAds })); } catch {}
     } catch (err) {
       if (!hadCache) setError(err instanceof Error ? err.message : "Could not load reels.");
     } finally {
@@ -354,26 +373,39 @@ export default function ReelsPage() {
     if (!prevReel) return;
     const seq = (likeSeqRef.current[id] || 0) + 1;
     likeSeqRef.current[id] = seq;
-    setReels((prev) =>
-      prev.map((r) =>
+    pendingLikesRef.current.add(id);
+    setReels((prev) => {
+      const next = prev.map((r) =>
         r.id === id
           ? { ...r, is_liked: !r.is_liked, likes_count: Math.max(0, r.likes_count + (r.is_liked ? -1 : 1)) }
           : r
-      )
-    );
+      );
+      syncReelsCache(next);
+      return next;
+    });
     try {
       const res = await apiRequest<{ liked: boolean; likes_count: number }>(`/reels/${id}/like/`, { method: "POST" });
       if (likeSeqRef.current[id] === seq) {
-        setReels((prev) =>
-          prev.map((r) => (r.id === id ? { ...r, is_liked: res.liked, likes_count: res.likes_count } : r))
-        );
+        setReels((prev) => {
+          const next = prev.map((r) => (r.id === id ? { ...r, is_liked: res.liked, likes_count: res.likes_count } : r));
+          syncReelsCache(next);
+          return next;
+        });
       }
     } catch (err) {
       if (likeSeqRef.current[id] === seq) {
-        setReels((prev) =>
-          prev.map((r) => (r.id === id ? { ...r, is_liked: prevReel.is_liked, likes_count: prevReel.likes_count } : r))
-        );
+        setReels((prev) => {
+          const next = prev.map((r) =>
+            r.id === id ? { ...r, is_liked: prevReel.is_liked, likes_count: prevReel.likes_count } : r
+          );
+          syncReelsCache(next);
+          return next;
+        });
         setError(err instanceof Error ? err.message : "Could not update like.");
+      }
+    } finally {
+      if (likeSeqRef.current[id] === seq) {
+        pendingLikesRef.current.delete(id);
       }
     }
   }
